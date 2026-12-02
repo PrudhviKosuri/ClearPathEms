@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local data and generated output
+*.db
+cache/
+benchmark_*.txt
+
+# Local environment and OS files
+.env
+.env.*
+!.env.example
+.DS_Store

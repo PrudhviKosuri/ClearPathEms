@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClearPath EMS — Emergency Dispatch & Predictive Corridor Control</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --warn: #f97316;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    .sidebar {
+      width: 370px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 12px;
+      gap: 12px;
+    }
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .topbar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .stat-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .stat-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .stat-val {
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .badge.ok { color: #86efac; border-color: #166534; background: #052e16; }
+    .badge.err { color: #fca5a5; border-color: #991b1b; background: #450a0a; }
+    .badge.warn { color: #fdba74; border-color: #9a3412; background: #431407; }
+    .badge.active { color: #93c5fd; border-color: #1d4ed8; background: #172554; }
+    .map-wrap {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #090d16;
+    }
+    .timeline-box {
+      height: 175px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .timeline-head {
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    .timeline-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .row > * { flex: 1; }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    select, input, button {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #1e293b; border-color: #64748b; }
+    button.primary { background: #1d4ed8; border-color: #2563eb; }
+    button.primary:hover { background: #2563eb; }
+    button.danger { background: #991b1b; border-color: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    button.success { background: #166534; border-color: #16a34a; }
+    button.success:hover { background: #15803d; }
+    button.active-btn { background: #2563eb; border-color: #60a5fa; }
+    .btn-sm { padding: 3px 7px; font-size: 11px; flex: 0 0 auto; }
+    .list-item {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .list-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .muted { color: var(--muted); font-size: 11px; }
+    .error-banner {
+      background: #450a0a;
+      border: 1px solid #dc2626;
+      color: #fecaca;
+      padding: 7px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      display: none;
+    }
+    .coords-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #93c5fd;
+      background: #0f172a;
+      padding: 5px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:15px;">ClearPath EMS</strong>
+      <span class="muted">Vijayawada</span>
+    </div>
+
+    <div id="errorBanner" class="error-banner"></div>
+
+    <div class="card">
+      <div class="card-title">Demo Role</div>
+      <select id="roleSelect">
+        <option value="dispatch">dispatch</option>
+        <option value="ambulance">ambulance</option>
+        <option value="police">police</option>
+        <option value="hospital">hospital</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Incident Setup</div>
+      <div class="row">
+        <label>
+          Category
+          <select id="categorySelect">
+            <option value="trauma">trauma</option>
+            <option value="cardiac">cardiac</option>
+            <option value="general">general</option>
+          </select>
+        </label>
+        <label>
+          Hour (0-23)
+          <input id="hourInput" type="number" min="0" max="23" step="1" value="9" />
+        </label>
+      </div>
+      <div class="coords-pill" id="selectedCoords">Map click: 16.50565, 80.64855</div>
+      <button class="primary" id="btnCreateIncident">Create incident at map click</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Dispatch &amp; Corridor Controls</div>
+      <div class="row">
+        <button class="primary" id="btnDispatch">Dispatch</button>
+        <button class="danger" id="btnBlockAhead">Block road ahead</button>
+      </div>
+      <div class="row">
+        <button class="speed-btn active-btn" data-speed="1">1x</button>
+        <button class="speed-btn" data-speed="2">2x</button>
+        <button class="speed-btn" data-speed="5">5x</button>
+        <button id="btnLookahead">Lookahead: ON</button>
+      </div>
+      <div class="row">
+        <button class="success" id="btnHandover">Handover</button>
+        <button id="btnReset">Reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Hospitals &amp; Candidates</div>
+      <div id="hospitalList" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Signal Junction Alerts</div>
+      <div id="alertList" style="display:flex;flex-direction:column;gap:6px;">
+        <span class="muted">No active alerts</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="stat-group">
+        <div class="stat">
+          <span class="stat-label">Status</span>
+          <span class="badge active" id="statStatus">IDLE</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Remaining ETA</span>
+          <span class="stat-val" id="statEta">--</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Reroutes</span>
+          <span class="stat-val" id="statReroutes">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Revision</span>
+          <span class="stat-val" id="statRevision">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Sim Time</span>
+          <span class="stat-val" id="statSimTime">0.0 s</span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="btnTiles" class="btn-sm">Tiles: OFF</button>
+        <span id="connBadge" class="badge err">Disconnected</span>
+      </div>
+    </header>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+    </div>
+
+    <section class="timeline-box">
+      <div class="timeline-head">Event Timeline (Last 20)</div>
+      <div class="timeline-list" id="timelineList"></div>
+    </section>
+  </main>
+
+  <script src="/static/vendor/leaflet.js"></script>
+  <script>
+    const BENZ_CIRCLE = [16.50565, 80.64855];
+    let selectedLatLng = [...BENZ_CIRCLE];
+    let currentEpoch = null;
+    let lastRevision = -1;
+    let lastSnapshot = null;
+    let allHospitals = [];
+    let tilesEnabled = false;
+    let ws = null;
+
+    // Initialize Leaflet map with canvas renderer for fast offline road network rendering
+    const map = L.map("map", { preferCanvas: true }).setView(BENZ_CIRCLE, 14);
+    const tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19
+    });
+
+    const graphLayer = L.layerGroup().addTo(map);
+    const blockedLayer = L.layerGroup().addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
+    const hospitalLayer = L.layerGroup().addTo(map);
+    const alertLayer = L.layerGroup().addTo(map);
+    const vehicleLayer = L.layerGroup().addTo(map);
+
+    let clickPin = L.circleMarker(BENZ_CIRCLE, {
+      radius: 6,
+      color: "#38bdf8",
+      fillColor: "#38bdf8",
+      fillOpacity: 0.85
+    }).addTo(map).bindTooltip("Selected Origin");
+
+    map.on("click", (e) => {
+      selectedLatLng = [Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))];
+      clickPin.setLatLng(selectedLatLng);
+      document.getElementById("selectedCoords").textContent =
+        `Map click: ${selectedLatLng[0].toFixed(5)}, ${selectedLatLng[1].toFixed(5)}`;
+    });
+
+    function showError(msg) {
+      const el = document.getElementById("errorBanner");
+      if (!msg) {
+        el.style.display = "none";
+        el.textContent = "";
+        return;
+      }
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    async function apiPost(path, body = null) {
+      showError("");
+      const role = document.getElementById("roleSelect").value;
+      const opts = {
+        method: "POST",
+        headers: {
+          "X-Demo-Role": role,
+          "Content-Type": "application/json"
+        }
+      };
+      if (body !== null) {
+        opts.body = JSON.stringify(body);
+      }
+      try {
+        const res = await fetch(path, opts);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showError(`${res.status}: ${data.error || res.statusText}`);
+        }
+      } catch (err) {
+        showError(`Network error: ${err.message}`);
+      }
+    }
+
+    async function loadOfflineGraphAndHospitals() {
+      try {
+        const [graphRes, hospRes] = await Promise.all([
+          fetch("/api/graph"),
+          fetch("/api/hospitals")
+        ]);
+        if (graphRes.ok) {
+          const gData = await graphRes.json();
+          for (const seg of gData.segments || []) {
+            L.polyline(seg, {
+              color: "#475569",
+              weight: 1.2,
+              opacity: 0.45,
+              interactive: false
+            }).addTo(graphLayer);
+          }
+        }
+        if (hospRes.ok) {
+          const hData = await hospRes.json();
+          allHospitals = hData.hospitals || [];
+          renderHospitals(lastSnapshot);
+        }
+      } catch (err) {
+        showError(`Failed to load initial map data: ${err.message}`);
+      }
+    }
+
+    function syncHospitalsFromSnapshot(snap) {
+      if (!snap) return;
+      const byId = new Map(allHospitals.map((h) => [h.id, { ...h }]));
+      for (const item of snap.ranked || []) {
+        if (item.hospital) {
+          byId.set(item.hospital.id, { ...item.hospital });
+        }
+      }
+      if (snap.destination) {
+        byId.set(snap.destination.id, { ...snap.destination });
+      }
+      for (const ev of snap.timeline || []) {
+        if (ev.kind === "beds_updated" && ev.payload && byId.has(ev.payload.hospital_id)) {
+          const h = byId.get(ev.payload.hospital_id);
+          h.beds = ev.payload.beds;
+          byId.set(h.id, h);
+        }
+      }
+      if (byId.size > 0) {
+        allHospitals = Array.from(byId.values());
+      }
+    }
+
+    function renderHospitals(snap) {
+      const container = document.getElementById("hospitalList");
+      container.innerHTML = "";
+      hospitalLayer.clearLayers();
+
+      const rankedMap = new Map();
+      for (const item of (snap && snap.ranked) || []) {
+        rankedMap.set(item.hospital.id, item);
+      }
+
+      const ordered = [...allHospitals].sort((a, b) => {
+        const ra = rankedMap.has(a.id) ? rankedMap.get(a.id).rank : 999;
+        const rb = rankedMap.has(b.id) ? rankedMap.get(b.id).rank : 999;
+        return ra - rb;
+      });
+
+      for (const h of ordered) {
+        const rankedInfo = rankedMap.get(h.id);
+        const isDest = snap && snap.destination && snap.destination.id === h.id;
+
+        L.circleMarker([h.lat, h.lon], {
+          radius: isDest ? 9 : 7,
+          color: "#16a34a",
+          fillColor: "#22c55e",
+          fillOpacity: 0.9,
+          weight: isDest ? 3 : 1.5
+        })
+          .bindTooltip(`${h.name} (beds: ${h.beds})`)
+          .addTo(hospitalLayer);
+
+        const div = document.createElement("div");
+        div.className = "list-item";
+        const ttc = rankedInfo
+          ? `${(rankedInfo.time_to_care_s / 60).toFixed(1)} min TTC (travel ${(rankedInfo.travel_eta_s / 60).toFixed(1)}m)`
+          : "Unranked / ineligible";
+        const rankBadge = rankedInfo ? `#${rankedInfo.rank}` : "—";
+
+        div.innerHTML = `
+          <div class="list-item-top">
+            <span><strong>${rankBadge}</strong> ${h.name}</span>
+            <span class="badge ${h.beds > 0 ? "ok" : "err"}">${h.beds} beds</span>
+          </div>
+          <div class="list-item-top">
+            <span class="muted">${ttc}</span>
+            <div style="display:flex;gap:4px;">
+              <button class="btn-sm" data-beds-dec="${h.id}">-</button>
+              <button class="btn-sm" data-beds-inc="${h.id}">+</button>
+              ${rankedInfo ? `<button class="btn-sm primary" data-pick-hosp="${h.id}">Go</button>` : ""}
+            </div>
+          </div>
+        `;
+        container.appendChild(div);
+      }
+
+      container.querySelectorAll("[data-beds-dec]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-beds-dec");
+          const h = allHospitals.find((x) => x.id === id);
+          const nextBeds = Math.max(0, (h ? h.beds : 0) - 1);
+          apiPost(`/api/hospitals/${id}/beds`, { beds: nextBeds });
+        });
+      });
+
+      container.querySelectorAll("[data-beds-inc]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-beds-inc");
+          const h = allHospitals.find((x) => x.id === id);
+          const nextBeds = (h ? h.beds : 0) + 1;
+          apiPost(`/api/hospitals/${id}/beds`, { beds: nextBeds });
+        });
+      });
+
+      container.querySelectorAll("[data-pick-hosp]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-pick-hosp");
+          apiPost("/api/dispatch", { hospital_id: id });
+        });
+      });
+    }
+
+    function renderAlerts(snap) {
+      const container = document.getElementById("alertList");
+      alertLayer.clearLayers();
+      const alerts = (snap && snap.alerts) || [];
+      if (alerts.length === 0) {
+        container.innerHTML = '<span class="muted">No active alerts</span>';
+        return;
+      }
+
+      container.innerHTML = "";
+      for (const a of alerts) {
+        const isActive = a.status === "active";
+        const color = isActive ? "#f97316" : "#94a3b8";
+        L.circleMarker([a.lat, a.lon], {
+          radius: isActive ? 8 : 6,
+          color: color,
+          fillColor: color,
+          fillOpacity: 0.9
+        })
+          .bindTooltip(`Junction ${a.node} [${a.status}] (${a.eta_to_junction_s}s)`)
+          .addTo(alertLayer);
+
+        const badgeClass = isActive ? "warn" : a.status === "ready" ? "ok" : "";
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+          <div class="list-item-top">
+            <span>Node ${a.node}</span>
+            <span class="badge ${badgeClass}">${a.status}${a.acked ? " (ack)" : ""}</span>
+          </div>
+          <div class="list-item-top">
+            <span class="muted">ETA: ${Number(a.eta_to_junction_s).toFixed(1)} s</span>
+            <div style="display:flex;gap:4px;">
+              <button class="btn-sm" data-ack="${a.id}">Ack</button>
+              <button class="btn-sm success" data-ready="${a.id}">Ready</button>
+            </div>
+          </div>
+        `;
+        container.appendChild(div);
+      }
+
+      container.querySelectorAll("[data-ack]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          apiPost(`/api/alerts/${btn.getAttribute("data-ack")}/ack`);
+        });
+      });
+      container.querySelectorAll("[data-ready]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          apiPost(`/api/alerts/${btn.getAttribute("data-ready")}/ready`);
+        });
+      });
+    }
+
+    function applySnapshot(snap) {
+      if (!snap || typeof snap.revision !== "number") return;
+      if (currentEpoch !== null && snap.epoch === currentEpoch && snap.revision < lastRevision) {
+        return;
+      }
+      currentEpoch = snap.epoch;
+      lastRevision = snap.revision;
+      lastSnapshot = snap;
+
+      // Top bar stats
+      const statusEl = document.getElementById("statStatus");
+      statusEl.textContent = snap.status;
+      statusEl.className = "badge " + (
+        snap.status === "ARRIVED" || snap.status === "HANDOVER_COMPLETE"
+          ? "ok"
+          : snap.status === "NO_ROUTE"
+          ? "err"
+          : snap.status === "REROUTING"
+          ? "warn"
+          : "active"
+      );
+
+      document.getElementById("statEta").textContent =
+        snap.status === "IN_TRANSIT"
+          ? `${(snap.remaining_eta_s / 60).toFixed(1)} min (${snap.remaining_eta_s.toFixed(0)}s)`
+          : "--";
+      document.getElementById("statReroutes").textContent = String(snap.reroutes ?? 0);
+      document.getElementById("statRevision").textContent = String(snap.revision);
+      document.getElementById("statSimTime").textContent = `${Number(snap.sim_time_s || 0).toFixed(1)} s`;
+
+      // Speed and Lookahead buttons
+      document.querySelectorAll(".speed-btn").forEach((btn) => {
+        btn.classList.toggle("active-btn", Number(btn.getAttribute("data-speed")) === snap.speed);
+      });
+      const laBtn = document.getElementById("btnLookahead");
+      laBtn.textContent = `Lookahead: ${snap.lookahead_enabled ? "ON" : "OFF"}`;
+      laBtn.classList.toggle("active-btn", Boolean(snap.lookahead_enabled));
+
+      // Route polyline
+      routeLayer.clearLayers();
+      if (snap.route_geometry && snap.route_geometry.length > 0) {
+        L.polyline(snap.route_geometry, {
+          color: "#3b82f6",
+          weight: 5,
+          opacity: 0.9
+        }).addTo(routeLayer);
+      }
+
+      // Ambulance marker
+      vehicleLayer.clearLayers();
+      if (snap.position) {
+        L.circleMarker(snap.position, {
+          radius: 8,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: "#ef4444",
+          fillOpacity: 1
+        }).bindTooltip("Ambulance").addTo(vehicleLayer);
+      }
+
+      // Blocked radius circles from timeline blockage_injected events
+      blockedLayer.clearLayers();
+      for (const ev of snap.timeline || []) {
+        if (ev.kind === "blockage_injected" && ev.payload) {
+          L.circle([ev.payload.lat, ev.payload.lon], {
+            radius: ev.payload.radius_m || 120,
+            color: "#ef4444",
+            fillColor: "#ef4444",
+            fillOpacity: 0.22,
+            weight: 1.5
+          }).addTo(blockedLayer);
+        }
+      }
+
+      // Hospitals, alerts, and timeline
+      syncHospitalsFromSnapshot(snap);
+      renderHospitals(snap);
+      renderAlerts(snap);
+
+      const tl = document.getElementById("timelineList");
+      tl.innerHTML = "";
+      for (const ev of [...(snap.timeline || [])].reverse()) {
+        const line = document.createElement("div");
+        line.textContent = `[t=${Number(ev.sim_time_s).toFixed(1)}s] ${ev.kind} ${JSON.stringify(ev.payload)}`;
+        tl.appendChild(line);
+      }
+    }
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const badge = document.getElementById("connBadge");
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+      ws.onopen = () => {
+        badge.textContent = "Connected";
+        badge.className = "badge ok";
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "state" && msg.data) {
+            applySnapshot(msg.data);
+          }
+        } catch (err) {
+          console.error("Failed to parse WS message", err);
+        }
+      };
+
+      ws.onclose = () => {
+        badge.textContent = "Reconnecting...";
+        badge.className = "badge err";
+        setTimeout(connectWS, 1500);
+      };
+
+      ws.onerror = () => {
+        ws.close();
+      };
+    }
+
+    // Wire UI buttons
+    document.getElementById("btnCreateIncident").addEventListener("click", () => {
+      const category = document.getElementById("categorySelect").value;
+      const hour = Number(document.getElementById("hourInput").value || 9);
+      apiPost("/api/incidents", {
+        lat: selectedLatLng[0],
+        lon: selectedLatLng[1],
+        category,
+        hour
+      });
+    });
+
+    document.getElementById("btnDispatch").addEventListener("click", () => {
+      apiPost("/api/dispatch", {});
+    });
+
+    document.getElementById("btnBlockAhead").addEventListener("click", () => {
+      apiPost("/api/inject/blockage", { ahead_m: 600, radius_m: 120 });
+    });
+
+    document.querySelectorAll(".speed-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        apiPost("/api/speed", { speed: Number(btn.getAttribute("data-speed")) });
+      });
+    });
+
+    document.getElementById("btnLookahead").addEventListener("click", () => {
+      const current = lastSnapshot ? Boolean(lastSnapshot.lookahead_enabled) : true;
+      apiPost("/api/lookahead", { enabled: !current });
+    });
+
+    document.getElementById("btnHandover").addEventListener("click", () => {
+      apiPost("/api/handover");
+    });
+
+    document.getElementById("btnReset").addEventListener("click", () => {
+      apiPost("/api/reset");
+    });
+
+    document.getElementById("btnTiles").addEventListener("click", () => {
+      tilesEnabled = !tilesEnabled;
+      const btn = document.getElementById("btnTiles");
+      if (tilesEnabled) {
+        tileLayer.addTo(map);
+        btn.textContent = "Tiles: ON";
+        btn.classList.add("active-btn");
+      } else {
+        map.removeLayer(tileLayer);
+        btn.textContent = "Tiles: OFF";
+        btn.classList.remove("active-btn");
+      }
+    });
+
+    loadOfflineGraphAndHospitals();
+    connectWS();
+  </script>
+</body>
+</html>
