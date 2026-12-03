@@ -94,6 +94,9 @@ class Engine:
         self.network = network
         self.traffic = traffic
         self.hospitals = hospitals
+        self._initial_hospital_beds = {
+            hospital["id"]: int(hospital["beds"]) for hospital in hospitals
+        }
         self.db_path = db_path
         self.lookahead_enabled = bool(lookahead_enabled)
         self.lookahead = Lookahead(network, traffic)
@@ -125,6 +128,9 @@ class Engine:
         self.position_latlon: tuple[float, float] | None = None
         self._alert_node_indices: dict[str, int] = {}
         self._last_lookahead_s: float = 0.0
+        self._baseline_plan: tuple[dict[str, Any], list[tuple[Any, Any]]] | None = None
+        self.comparison: dict[str, Any] | None = None
+        self.prediction: dict[str, Any] | None = None
 
     def _init_db(self) -> None:
         """Ensure the append-only SQLite events journal table exists."""
@@ -240,6 +246,7 @@ class Engine:
                     "lon": lon,
                     "status": "pending",
                     "eta_to_junction_s": round(self._eta_to_node_idx(idx), 2),
+                    "acknowledged": False,
                     "acked": False,
                 }
             )
@@ -293,6 +300,7 @@ class Engine:
                         "lon": lon,
                         "status": "pending",
                         "eta_to_junction_s": round(self._eta_to_node_idx(idx), 2),
+                        "acknowledged": False,
                         "acked": False,
                     }
                 )
@@ -351,6 +359,9 @@ class Engine:
             "category": category,
             "hour": float(hour),
         }
+        self._baseline_plan = None
+        self.comparison = None
+        self.prediction = None
         self.status = "INCIDENT_CREATED"
         self.revision += 1
         self._log_event(
@@ -392,9 +403,12 @@ class Engine:
         self.edge_idx = 0
         self.edge_frac = 0.0
         self._last_lookahead_s = 0.0
+        self.prediction = None
         self._update_position_from_edge()
         self.status = "IN_TRANSIT"
         self._build_alerts()
+        self._init_baseline_plan()
+        self.comparison = self._compute_comparison()
         self.revision += 1
 
         self._log_event(
@@ -449,6 +463,7 @@ class Engine:
                 self.status = "ARRIVED"
                 self._update_position_from_edge()
                 self._update_alerts()
+                self.comparison = self._compute_comparison()
                 self._log_event(
                     "arrived",
                     {
@@ -471,10 +486,15 @@ class Engine:
                         self.incident["hour"],
                         self.sim_time_s / 60.0,
                     )
+                    last_scan = getattr(self.lookahead, "last_scan", None)
                     if scan_result is not None:
+                        self.prediction = self._format_prediction(
+                            scan_result, acted=True
+                        )
                         old_eta_s, new_eta_s = self._apply_tail_route(
                             scan_result["alt_route"]
                         )
+                        self.comparison = self._compute_comparison()
                         self._log_event(
                             "predictive_reroute",
                             {
@@ -489,6 +509,12 @@ class Engine:
                                 "reroutes": self.reroutes,
                             },
                         )
+                    elif last_scan is not None:
+                        self.prediction = self._format_prediction(
+                            last_scan, acted=False
+                        )
+                    else:
+                        self.prediction = None
 
         self.revision += 1
         return self.snapshot()
@@ -521,6 +547,186 @@ class Engine:
 
         return self.network.coords[self.route["nodes"][-1]]
 
+    def _length_weight(
+        self, u: Any, v: Any, data: dict[Any, dict[str, Any]]
+    ) -> float:
+        """Minimum physical road length across parallel edges, ignoring congestion/blocks."""
+        return min(float(attr.get("length", 0.0)) for attr in data.values())
+
+    def _init_baseline_plan(self) -> None:
+        """Select shortest-distance eligible hospital and its fixed length-only route."""
+        self._baseline_plan = None
+        if not self.incident:
+            return
+        origin_node = self.network.nearest_node(
+            self.incident["lat"], self.incident["lon"]
+        )
+        category = self.incident["category"]
+        best_dist = float("inf")
+        best_plan: tuple[dict[str, Any], list[tuple[Any, Any]]] | None = None
+
+        for hospital in self.hospitals:
+            if category not in hospital.get("capabilities", []):
+                continue
+            if hospital.get("beds", 0) < 1:
+                continue
+            dest_node = self.network.nearest_node(hospital["lat"], hospital["lon"])
+            try:
+                nodes = nx.shortest_path(
+                    self.network.G, origin_node, dest_node, weight=self._length_weight
+                )
+            except nx.NetworkXNoPath:
+                continue
+            edges = list(zip(nodes[:-1], nodes[1:]))
+            dist_m = sum(
+                self._length_weight(u, v, self.network.G[u][v]) for u, v in edges
+            )
+            if dist_m < best_dist:
+                best_dist = dist_m
+                best_plan = (hospital, edges)
+
+        self._baseline_plan = best_plan
+
+    def _compute_comparison(self) -> dict[str, Any] | None:
+        """Compare conventional shortest-distance routing vs ClearPath live routing."""
+        if (
+            self.destination is None
+            or self.route is None
+            or self.incident is None
+        ):
+            return None
+
+        if self._baseline_plan is None:
+            self._init_baseline_plan()
+        if self._baseline_plan is None:
+            return None
+
+        baseline_hosp, baseline_edges = self._baseline_plan
+        baseline_dest_node = self.network.nearest_node(
+            baseline_hosp["lat"], baseline_hosp["lon"]
+        )
+
+        baseline_travel_s = 0.0
+        for idx, (u, v) in enumerate(baseline_edges):
+            if (u, v) in self.network.blocked:
+                reroute_added = False
+                for back_idx in range(idx, -1, -1):
+                    start_node = baseline_edges[back_idx][0]
+                    try:
+                        detour = self.network.route(start_node, baseline_dest_node)
+                        # Subtract any edges walked past start_node if we had to back up
+                        for trim_idx in range(back_idx, idx):
+                            tu, tv = baseline_edges[trim_idx]
+                            baseline_travel_s -= float(self.network._edge_cost(tu, tv))
+                        baseline_travel_s += float(detour["eta_s"])
+                        reroute_added = True
+                        break
+                    except nx.NetworkXNoPath:
+                        continue
+                if not reroute_added:
+                    baseline_travel_s = float("inf")
+                break
+            baseline_travel_s += float(self.network._edge_cost(u, v))
+
+        clearpath_travel_s = float(self.sim_time_s) + self._remaining_eta_s()
+        baseline_intake_s = float(baseline_hosp["intake_delay_s"])
+        clearpath_intake_s = float(self.destination["intake_delay_s"])
+
+        baseline_ttc_s = baseline_travel_s + baseline_intake_s
+        clearpath_ttc_s = clearpath_travel_s + clearpath_intake_s
+        saved_s = baseline_ttc_s - clearpath_ttc_s
+        saved_pct = (
+            (saved_s / baseline_ttc_s * 100.0)
+            if (not math.isinf(baseline_ttc_s) and baseline_ttc_s > 0.0)
+            else 0.0
+        )
+
+        return {
+            "baseline": {
+                "hospital_name": baseline_hosp["name"],
+                "travel_s": round(baseline_travel_s, 2)
+                if not math.isinf(baseline_travel_s)
+                else None,
+                "intake_s": round(baseline_intake_s, 2),
+                "time_to_care_s": round(baseline_ttc_s, 2)
+                if not math.isinf(baseline_ttc_s)
+                else None,
+            },
+            "clearpath": {
+                "hospital_name": self.destination["name"],
+                "travel_s": round(clearpath_travel_s, 2),
+                "intake_s": round(clearpath_intake_s, 2),
+                "time_to_care_s": round(clearpath_ttc_s, 2),
+            },
+            "saved_s": round(saved_s, 2) if not math.isinf(saved_s) else None,
+            "saved_pct": round(saved_pct, 2),
+            "note": "Simulated estimate on synthetic data",
+        }
+
+    def _format_prediction(
+        self, scan_data: dict[str, Any], acted: bool
+    ) -> dict[str, Any]:
+        """Format Lookahead scan output for snapshot consumption."""
+        segments = [
+            [list(self.network.coords[u]), list(self.network.coords[v])]
+            for u, v in scan_data["bottleneck_edges"]
+        ]
+        return {
+            "lead_min": round(float(scan_data["lead_min"]), 2),
+            "bottleneck_segments": segments,
+            "stay_eta_s": round(float(scan_data["stay_eta_s"]), 2),
+            "alt_eta_s": round(float(scan_data["alt_eta_s"]), 2),
+            "acted": bool(acted),
+        }
+
+    def inject_congestion(
+        self,
+        ahead_m: float = 800.0,
+        length: int = 8,
+        growth_per_min: float = 0.6,
+    ) -> list[tuple[Any, Any]]:
+        """Inject growing congestion spikes on `length` consecutive route edges ahead."""
+        if self.status != "IN_TRANSIT" or not self.route:
+            raise ValueError("Congestion can only be injected while IN_TRANSIT")
+
+        edges = self.route["edges"]
+        if not edges:
+            return []
+
+        if self.edge_idx >= len(edges) - 1:
+            target_edges = [edges[-1]]
+        else:
+            rem_dist = float(ahead_m) - (1.0 - self.edge_frac) * self.edge_distances[
+                self.edge_idx
+            ]
+            start_idx = self.edge_idx + 1
+            while start_idx < len(edges) - 1 and rem_dist > 0.0:
+                rem_dist -= self.edge_distances[start_idx]
+                if rem_dist > 0.0:
+                    start_idx += 1
+            max_start = max(self.edge_idx + 1, len(edges) - max(1, int(length)))
+            start_idx = min(start_idx, max_start)
+            target_edges = edges[start_idx : start_idx + max(1, int(length))]
+
+        for u, v in target_edges:
+            self.traffic.add_growing_spike(
+                u, v, start=2.0, growth_per_min=float(growth_per_min)
+            )
+
+        self._sync_dynamic_edge_times()
+        self.comparison = self._compute_comparison()
+        self.revision += 1
+        self._log_event(
+            "congestion_injected",
+            {
+                "ahead_m": ahead_m,
+                "length": len(target_edges),
+                "growth_per_min": growth_per_min,
+                "edges": [[_json_node(u), _json_node(v)] for u, v in target_edges],
+            },
+        )
+        return target_edges
+
     def inject_blockage(
         self, ahead_m: float = 600.0, radius_m: float = 120.0
     ) -> list[tuple[Any, Any]]:
@@ -542,6 +748,7 @@ class Engine:
             },
         )
         self._reroute()
+        self.comparison = self._compute_comparison()
         return blocked_edges
 
     def _apply_tail_route(self, tail_route: dict[str, Any]) -> tuple[float, float]:
@@ -615,6 +822,7 @@ class Engine:
             return
 
         old_eta_s, new_eta_s = self._apply_tail_route(tail_route)
+        self.comparison = self._compute_comparison()
         self.revision += 1
         self._log_event(
             "rerouted",
@@ -626,23 +834,36 @@ class Engine:
         )
 
     def ack_alert(self, alert_id: str) -> dict[str, Any]:
-        """Acknowledge an active alert by id."""
+        """Acknowledge an uncleared alert by id."""
         for alert in self.alerts:
             if alert["id"] == alert_id:
-                alert["acked"] = True
-                self.revision += 1
-                self._log_event(
-                    "alert_acked", {"alert_id": alert_id, "node": alert["node"]}
+                if alert["status"] == "cleared":
+                    raise ValueError("Alert already cleared")
+                acknowledged = bool(
+                    alert.get("acknowledged", alert.get("acked", False))
                 )
+                alert["acknowledged"] = True
+                alert["acked"] = True
+                if not acknowledged:
+                    self.revision += 1
+                    self._log_event(
+                        "alert_acknowledged",
+                        {"alert_id": alert_id, "node": alert["node"]},
+                    )
                 return alert
         raise KeyError(f"Unknown alert id: {alert_id}")
 
     def mark_ready(self, alert_id: str) -> dict[str, Any]:
-        """Transition an active alert to 'ready'."""
+        """Mark an active alert ready; acknowledgement is optional."""
         for alert in self.alerts:
             if alert["id"] == alert_id:
-                if alert["status"] == "active":
-                    alert["status"] = "ready"
+                if alert["status"] == "cleared":
+                    raise ValueError("Alert already cleared")
+                if alert["status"] == "ready":
+                    return alert
+                if alert["status"] != "active":
+                    raise ValueError("Alert is not active")
+                alert["status"] = "ready"
                 self.revision += 1
                 self._log_event(
                     "alert_ready", {"alert_id": alert_id, "node": alert["node"]}
@@ -683,6 +904,12 @@ class Engine:
     def reset(self) -> None:
         """Clear network blocks and in-memory simulation state while keeping the SQLite DB."""
         self.network.unblock_all()
+        self.traffic.reset()
+        self.lookahead.last_scan = None
+        self.lookahead_enabled = True
+        for hospital in self.hospitals:
+            if hospital["id"] in self._initial_hospital_beds:
+                hospital["beds"] = self._initial_hospital_beds[hospital["id"]]
         self.epoch = str(uuid.uuid4())
         self.revision = 0
         self.status = "IDLE"
@@ -703,6 +930,22 @@ class Engine:
         self.position_latlon = None
         self._alert_node_indices = {}
         self._last_lookahead_s = 0.0
+        self._baseline_plan = None
+        self.comparison = None
+        self.prediction = None
+
+    def _progress_pct(self) -> float:
+        """Return route completion percentage in [0.0, 100.0]."""
+        if self.status in {"IDLE", "INCIDENT_CREATED"} or not self.route:
+            return 0.0
+        if self.status in {"ARRIVED", "HANDOVER_COMPLETE"}:
+            return 100.0
+        total_dist = float(self.route.get("distance_m", 0.0))
+        if total_dist <= 0.0:
+            return 0.0
+        rem_dist = self._remaining_distance_m()
+        pct = ((total_dist - rem_dist) / total_dist) * 100.0
+        return round(max(0.0, min(100.0, pct)), 1)
 
     def snapshot(self) -> dict[str, Any]:
         """Return a JSON-serializable snapshot of the current engine state."""
@@ -717,6 +960,9 @@ class Engine:
             }
             for item in self.ranked
         ]
+        next_alert = next(
+            (dict(a) for a in self.alerts if a["status"] != "cleared"), None
+        )
         return {
             "epoch": self.epoch,
             "revision": self.revision,
@@ -729,9 +975,13 @@ class Engine:
             "route_geometry": self.route["geometry"] if self.route else [],
             "remaining_eta_s": round(self._remaining_eta_s(), 2),
             "remaining_distance_m": round(self._remaining_distance_m(), 2),
+            "progress_pct": self._progress_pct(),
             "alerts": [dict(a) for a in self.alerts],
+            "next_alert": next_alert,
             "ranked": light_ranked,
             "reroutes": self.reroutes,
             "lookahead_enabled": self.lookahead_enabled,
+            "comparison": self.comparison,
+            "prediction": self.prediction,
             "timeline": self.timeline[-20:],
         }

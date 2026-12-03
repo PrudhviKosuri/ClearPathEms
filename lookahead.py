@@ -26,6 +26,7 @@ class Lookahead:
         self.horizon_min = float(horizon_min)
         self.threshold = float(threshold)
         self.min_gain_s = float(min_gain_s)
+        self.last_scan: dict[str, Any] | None = None
 
     def scan(
         self,
@@ -35,6 +36,7 @@ class Lookahead:
         sim_minutes: float,
     ) -> dict[str, Any] | None:
         """Scan upcoming edges up to horizon_min; return alternative route if worth rerouting."""
+        self.last_scan = None
         if not route:
             return None
         edges = route.get("edges", [])
@@ -88,12 +90,15 @@ class Lookahead:
             self.network.congestion.update(saved_congestion)
 
         alt_eta_s = float(alt_route["eta_s"])
-        if alt_eta_s + self.min_gain_s < stay_eta_s:
-            return {
-                "bottleneck_edges": bottleneck_edges,
-                "lead_min": lead_min,
-                "stay_eta_s": stay_eta_s,
-                "alt_eta_s": alt_eta_s,
-                "alt_route": alt_route,
-            }
+        acted = alt_eta_s + self.min_gain_s < stay_eta_s
+        result = {
+            "bottleneck_edges": bottleneck_edges,
+            "lead_min": lead_min,
+            "stay_eta_s": stay_eta_s,
+            "alt_eta_s": alt_eta_s,
+            "alt_route": alt_route,
+        }
+        self.last_scan = {**result, "acted": acted}
+        if acted:
+            return result
         return None
