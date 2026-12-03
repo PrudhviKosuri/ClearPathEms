@@ -1,758 +1,742 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ClearPath EMS — Emergency Dispatch & Predictive Corridor Control</title>
-  <link rel="stylesheet" href="/static/vendor/leaflet.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111416">
+  <title>ClearPath EMS</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
   <style>
     :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #3b82f6;
-      --danger: #ef4444;
-      --success: #22c55e;
-      --warn: #f97316;
+      color-scheme: dark;
+      --bg: #111416;
+      --panel: #181d20;
+      --card: #1e2529;
+      --line: #30393e;
+      --text: #edf2f4;
+      --muted: #9aa8ae;
+      --accent: #56a8d8;
+      --green: #69c69a;
+      --orange: #e7a24c;
+      --red: #e27676;
+      --header: 56px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      overflow: hidden;
-      font-size: 13px;
+    body { margin: 0; height: 100vh; min-height: 420px; overflow: hidden; color: var(--text); background: var(--bg); font-size: 13px; }
+    button, input, select { font: inherit; }
+    button { color: inherit; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .43; }
+    .topbar { height: var(--header); position: relative; z-index: 1000; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .brand { white-space: nowrap; font-size: 15px; font-weight: 720; letter-spacing: -.02em; }
+    .brand-mark { display: inline-grid; place-items: center; width: 23px; height: 23px; margin-right: 8px; border-radius: 7px; color: #0e171c; background: var(--accent); font-size: 12px; vertical-align: -2px; }
+    .role-tabs { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: #111618; }
+    .role-tab, .guide-button, .icon-button { border: 0; border-radius: 6px; background: transparent; padding: 7px 11px; color: var(--muted); font-weight: 620; white-space: nowrap; }
+    .role-tab:hover, .guide-button:hover, .icon-button:hover { color: var(--text); background: #252d31; }
+    .role-tab[aria-selected="true"] { color: var(--text); background: #2a343a; box-shadow: inset 0 0 0 1px #3a474e; }
+    .top-right { justify-self: end; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .status-strip { display: flex; align-items: center; gap: 11px; color: var(--muted); font-size: 11px; }
+    .status-strip strong { color: var(--text); font-size: 12px; font-weight: 650; }
+    .status-item { display: flex; gap: 5px; align-items: baseline; }
+    .chip, .connection { border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; font-size: 11px; font-weight: 650; }
+    .chip { color: var(--text); background: #20282c; }
+    .connection.live { color: #a2e2bd; border-color: #305c46; background: #172a20; }
+    .connection.reconnecting { color: #f0aaaa; border-color: #6b3838; background: #2b1b1b; }
+    .guide-button { border: 1px solid var(--line); padding: 6px 9px; font-size: 11px; }
+    .workspace { height: calc(100vh - var(--header) - 38px); min-height: 0; display: grid; grid-template-columns: minmax(0, 68fr) minmax(330px, 32fr); }
+    .map-wrap { position: relative; min-width: 0; min-height: 0; background: #111719; }
+    #map { width: 100%; height: 100%; background: #151a1c; }
+    .leaflet-container { background: #151a1c; font-family: inherit; }
+    .leaflet-tooltip { background: #20272a; color: var(--text); border: 1px solid #48545a; box-shadow: none; }
+    .leaflet-tooltip:before { border-top-color: #48545a; }
+    .map-tools { position: absolute; z-index: 500; top: 12px; right: 12px; }
+    .map-tools button { padding: 7px 10px; border: 1px solid #465157; border-radius: 7px; color: var(--text); background: #192024ed; font-size: 11px; }
+    .legend { position: absolute; z-index: 500; left: 12px; bottom: 14px; display: grid; gap: 6px; padding: 9px 11px; border: 1px solid #3b454a; border-radius: 8px; color: #d0d8db; background: #192024e8; font-size: 10px; }
+    .legend-item { display: flex; align-items: center; gap: 7px; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .legend-line { width: 14px; height: 3px; border-radius: 2px; background: var(--accent); }
+    .legend-line.predicted { background: var(--orange); }
+    .legend-dot.ambulance { background: var(--red); }
+    .legend-dot.junction { background: var(--orange); }
+    .prediction-banner { display: none; position: absolute; z-index: 500; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 150px); padding: 9px 13px; border: 1px solid #825c2b; border-radius: 8px; color: #f2c583; background: #2c2419ed; text-align: center; font-size: 12px; font-weight: 620; }
+    .role-panel { min-width: 0; min-height: 0; overflow-y: auto; padding: 18px; border-left: 1px solid var(--line); background: var(--panel); scrollbar-color: #455158 transparent; }
+    .role-content { display: none; max-width: 560px; margin: 0 auto; padding-bottom: 14px; }
+    .role-content.active { display: block; }
+    .panel-heading { margin: 0 0 14px; font-size: 17px; letter-spacing: -.02em; }
+    .panel-subtitle { margin: -8px 0 15px; color: var(--muted); font-size: 11px; }
+    .card { margin-bottom: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+    .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; font-size: 13px; font-weight: 680; }
+    .form-row { display: grid; grid-template-columns: 1fr 100px; gap: 10px; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+    input, select { width: 100%; min-height: 36px; border: 1px solid #414c51; border-radius: 7px; padding: 7px 9px; color: var(--text); background: #151a1d; }
+    .hint { margin: 10px 0 6px; color: var(--muted); font-size: 11px; }
+    .readout { margin: 0 0 11px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; color: #c6d9e2; background: #171d20; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .button { min-height: 35px; border: 1px solid #46535a; border-radius: 7px; padding: 7px 11px; background: transparent; font-size: 11px; font-weight: 680; transition: background .15s, border-color .15s; }
+    .button:hover:not(:disabled) { background: #354249; border-color: #62727a; }
+    .button.primary { border-color: #4283a9; color: #f5fbff; background: #286789; }
+    .button.primary:hover:not(:disabled) { background: #327da4; }
+    .button.secondary { color: var(--muted); background: transparent; }
+    .button.danger { border-color: #704141; color: #e7aaaa; background: transparent; }
+    .button-row { display: flex; gap: 7px; }
+    .button-row > .button { flex: 1; }
+    .stack { display: grid; gap: 12px; }
+    .empty { margin: 0; padding: 3px 1px 5px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .hospital-row, .alert-card, .bed-row { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #192024; }
+    .hospital-top, .alert-top, .bed-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .hospital-name { font-weight: 650; }
+    .recommend { margin-left: 6px; padding: 3px 6px; border-radius: 999px; color: #a9dec1; background: #203a2b; font-size: 9px; font-weight: 700; }
+    .hospital-metrics { display: flex; flex-wrap: wrap; gap: 9px; margin: 8px 0 0; color: var(--muted); font-size: 10px; }
+    .hospital-metrics b { color: #d9e0e3; font-weight: 600; }
+    .scenario-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .speed-buttons { display: flex; gap: 5px; }
+    .speed-buttons button { flex: 1; padding-inline: 5px; }
+    .toggle-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; }
+    .toggle-line input { width: 16px; min-height: 16px; accent-color: var(--accent); }
+    .compare-row { display: grid; grid-template-columns: 82px 1fr 62px; align-items: center; gap: 8px; margin: 10px 0; font-size: 10px; }
+    .bar-track { height: 8px; overflow: hidden; border-radius: 9px; background: #111719; }
+    .bar-fill { height: 100%; border-radius: inherit; background: #77868c; }
+    .bar-fill.clearpath { background: var(--accent); }
+    .saving { margin: 11px 0 0; color: #afdcc4; font-weight: 650; }
+    .note { margin: 6px 0 0; color: var(--muted); font-size: 10px; }
+    .eta-large { margin: 3px 0 12px; font-size: clamp(32px, 5vw, 45px); font-weight: 720; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .destination { color: var(--muted); font-size: 11px; }
+    .progress-track { height: 8px; margin: 12px 0 8px; overflow: hidden; border-radius: 9px; background: #101618; }
+    .progress-fill { width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
+    .alert-card { display: grid; gap: 10px; }
+    .alert-card.cleared { opacity: .56; }
+    .alert-status { padding: 3px 7px; border-radius: 999px; color: #b7c1c5; background: #30383c; font-size: 10px; text-transform: capitalize; }
+    .alert-status.active { color: #ffce8d; background: #49351e; }
+    .alert-status.ready { color: #a6dfbc; background: #203b2c; }
+    .alert-status.cleared { color: #78858a; background: #252b2e; }
+    .alert-status.pending { color: #bdc5c8; background: #30383c; }
+    .alert-actions { display: flex; gap: 7px; }
+    .alert-actions .button { flex: 1; }
+    .ack-tag { margin-left: 6px; color: #a9dec1; font-size: 9px; font-weight: 650; }
+    .pulse { animation: pulse 1.35s ease-in-out infinite; }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 4px #e7a24c24; } }
+    .bed-name { min-width: 0; font-weight: 600; }
+    .bed-controls { display: flex; align-items: center; gap: 7px; }
+    .bed-controls .button { min-width: 30px; min-height: 30px; padding: 4px; }
+    .bed-count { min-width: 18px; text-align: center; font-weight: 700; }
+    .bottom { height: 38px; overflow: hidden; border-top: 1px solid var(--line); background: var(--panel); transition: height .2s ease; }
+    .bottom.open { height: 190px; }
+    .timeline-toggle { width: 100%; height: 37px; display: flex; align-items: center; justify-content: space-between; border: 0; padding: 0 17px; color: var(--muted); background: transparent; text-align: left; font-size: 11px; font-weight: 650; }
+    .timeline-toggle:hover { color: var(--text); background: #202629; }
+    .timeline-list { height: 151px; overflow-y: auto; padding: 1px 17px 10px; display: grid; align-content: start; gap: 5px; }
+    .event { display: flex; align-items: baseline; gap: 9px; color: #c5ced1; font-size: 10px; }
+    .event time { min-width: 43px; color: #7f8d92; font-variant-numeric: tabular-nums; }
+    .event-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #89969b; }
+    .event-dot.dispatch { background: var(--accent); }
+    .event-dot.alert { background: var(--orange); }
+    .event-dot.route { background: #c180d4; }
+    .event-dot.arrival { background: var(--green); }
+    .toasts { position: fixed; z-index: 2000; top: 68px; right: 16px; width: min(340px, calc(100vw - 32px)); display: grid; gap: 8px; pointer-events: none; }
+    .toast { padding: 11px 13px; border: 1px solid #48545a; border-radius: 8px; color: var(--text); background: #20282ced; box-shadow: 0 8px 24px #0005; animation: toast-in .16s ease-out; }
+    .toast.error { border-color: #794747; color: #f2b7b7; }
+    .toast.success { border-color: #3c674d; color: #b8e4c9; }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(-5px); } }
+    dialog { width: min(480px, calc(100vw - 32px)); border: 1px solid #465158; border-radius: 12px; padding: 0; color: var(--text); background: #1c2327; box-shadow: 0 24px 80px #0009; }
+    dialog::backdrop { background: #080b0dcc; }
+    .modal-head, .modal-body { padding: 17px 20px; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .modal-head h2 { margin: 0; font-size: 16px; }
+    .modal-body ol { margin: 0; padding-left: 20px; color: #d3dcdf; line-height: 1.9; }
+    .modal-close { border: 0; padding: 4px 7px; border-radius: 5px; color: var(--muted); background: transparent; font-size: 18px; }
+    .ambulance-marker { width: 17px; height: 17px; border: 2px solid #fff; border-radius: 50%; background: #e27676; box-shadow: 0 0 0 0 #e2767690; animation: marker-pulse 1.5s ease-out infinite; }
+    @keyframes marker-pulse { 70% { box-shadow: 0 0 0 10px #e2767600; } 100% { box-shadow: 0 0 0 0 #e2767600; } }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
     }
-    .sidebar {
-      width: 370px;
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      overflow-y: auto;
-      padding: 12px;
-      gap: 12px;
+    @media (max-width: 900px) {
+      .topbar { grid-template-columns: auto 1fr; padding: 0 10px; gap: 8px; }
+      .role-tabs { justify-self: center; }
+      .role-tab { padding: 7px 8px; }
+      .top-right { grid-column: 1 / -1; position: absolute; right: 8px; top: 57px; padding: 5px; border-radius: 0 0 8px 8px; background: #181d20dd; }
+      .status-strip { gap: 6px; }
+      .workspace { grid-template-columns: minmax(0, 58fr) minmax(300px, 42fr); }
     }
-    .main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-    .topbar {
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      padding: 8px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .stat-group {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-    .stat {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-    .stat-label {
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-    }
-    .stat-val {
-      font-weight: 600;
-      font-size: 13px;
-    }
-    .badge {
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      background: var(--card);
-      border: 1px solid var(--border);
-    }
-    .badge.ok { color: #86efac; border-color: #166534; background: #052e16; }
-    .badge.err { color: #fca5a5; border-color: #991b1b; background: #450a0a; }
-    .badge.warn { color: #fdba74; border-color: #9a3412; background: #431407; }
-    .badge.active { color: #93c5fd; border-color: #1d4ed8; background: #172554; }
-    .map-wrap {
-      flex: 1;
-      position: relative;
-      min-height: 0;
-    }
-    #map {
-      width: 100%;
-      height: 100%;
-      background: #090d16;
-    }
-    .timeline-box {
-      height: 175px;
-      background: var(--panel);
-      border-top: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-    }
-    .timeline-head {
-      padding: 6px 12px;
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-      border-bottom: 1px solid var(--border);
-    }
-    .timeline-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 6px 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11.5px;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .card-title {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-    }
-    .row {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
-    .row > * { flex: 1; }
-    label {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    select, input, button {
-      background: #0f172a;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 8px;
-      font-size: 12px;
-    }
-    button {
-      cursor: pointer;
-      font-weight: 600;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    button:hover { background: #1e293b; border-color: #64748b; }
-    button.primary { background: #1d4ed8; border-color: #2563eb; }
-    button.primary:hover { background: #2563eb; }
-    button.danger { background: #991b1b; border-color: #dc2626; }
-    button.danger:hover { background: #b91c1c; }
-    button.success { background: #166534; border-color: #16a34a; }
-    button.success:hover { background: #15803d; }
-    button.active-btn { background: #2563eb; border-color: #60a5fa; }
-    .btn-sm { padding: 3px 7px; font-size: 11px; flex: 0 0 auto; }
-    .list-item {
-      background: #0f172a;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 7px 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .list-item-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-    }
-    .muted { color: var(--muted); font-size: 11px; }
-    .error-banner {
-      background: #450a0a;
-      border: 1px solid #dc2626;
-      color: #fecaca;
-      padding: 7px 9px;
-      border-radius: 6px;
-      font-size: 12px;
-      display: none;
-    }
-    .coords-pill {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: #93c5fd;
-      background: #0f172a;
-      padding: 5px 8px;
-      border-radius: 5px;
-      border: 1px solid var(--border);
+    @media (max-width: 640px) {
+      .workspace { grid-template-columns: 1fr; grid-template-rows: 42vh minmax(0, 1fr); height: calc(100vh - var(--header) - 38px); }
+      .role-panel { border-left: 0; border-top: 1px solid var(--line); padding: 13px; }
+      .topbar { display: flex; justify-content: space-between; }
+      .brand { font-size: 12px; }
+      .brand-mark { margin-right: 4px; }
+      .role-tabs { position: absolute; left: 50%; transform: translateX(-50%); }
+      .role-tab { padding: 6px 5px; font-size: 10px; }
+      .top-right { display: none; }
+      .prediction-banner { top: 48px; }
     }
   </style>
 </head>
 <body>
-  <aside class="sidebar">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong style="font-size:15px;">ClearPath EMS</strong>
-      <span class="muted">Vijayawada</span>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">+</span>ClearPath EMS</div>
+    <nav class="role-tabs" aria-label="Demo role">
+      <button class="role-tab" data-role="dispatch" aria-selected="false">Dispatch</button>
+      <button class="role-tab" data-role="ambulance" aria-selected="false">Ambulance</button>
+      <button class="role-tab" data-role="police" aria-selected="false">Police</button>
+      <button class="role-tab" data-role="hospital" aria-selected="false">Hospital</button>
+    </nav>
+    <div class="top-right">
+      <div class="status-strip">
+        <span class="chip" id="statusChip">IDLE</span>
+        <span class="status-item">ETA <strong id="headerEta">--:--</strong></span>
+        <span class="status-item">Reroutes <strong id="headerReroutes">0</strong></span>
+        <span class="status-item">Rev <strong id="headerRevision">0</strong></span>
+      </div>
+      <span class="connection reconnecting" id="connectionBadge">Reconnecting</span>
+      <button class="guide-button" id="guideOpen">Demo guide</button>
     </div>
-
-    <div id="errorBanner" class="error-banner"></div>
-
-    <div class="card">
-      <div class="card-title">Demo Role</div>
-      <select id="roleSelect">
-        <option value="dispatch">dispatch</option>
-        <option value="ambulance">ambulance</option>
-        <option value="police">police</option>
-        <option value="hospital">hospital</option>
-      </select>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Incident Setup</div>
-      <div class="row">
-        <label>
-          Category
-          <select id="categorySelect">
-            <option value="trauma">trauma</option>
-            <option value="cardiac">cardiac</option>
-            <option value="general">general</option>
-          </select>
-        </label>
-        <label>
-          Hour (0-23)
-          <input id="hourInput" type="number" min="0" max="23" step="1" value="9" />
-        </label>
-      </div>
-      <div class="coords-pill" id="selectedCoords">Map click: 16.50565, 80.64855</div>
-      <button class="primary" id="btnCreateIncident">Create incident at map click</button>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Dispatch &amp; Corridor Controls</div>
-      <div class="row">
-        <button class="primary" id="btnDispatch">Dispatch</button>
-        <button class="danger" id="btnBlockAhead">Block road ahead</button>
-      </div>
-      <div class="row">
-        <button class="speed-btn active-btn" data-speed="1">1x</button>
-        <button class="speed-btn" data-speed="2">2x</button>
-        <button class="speed-btn" data-speed="5">5x</button>
-        <button id="btnLookahead">Lookahead: ON</button>
-      </div>
-      <div class="row">
-        <button class="success" id="btnHandover">Handover</button>
-        <button id="btnReset">Reset</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Hospitals &amp; Candidates</div>
-      <div id="hospitalList" style="display:flex;flex-direction:column;gap:6px;"></div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Signal Junction Alerts</div>
-      <div id="alertList" style="display:flex;flex-direction:column;gap:6px;">
-        <span class="muted">No active alerts</span>
-      </div>
-    </div>
-  </aside>
-
-  <main class="main">
-    <header class="topbar">
-      <div class="stat-group">
-        <div class="stat">
-          <span class="stat-label">Status</span>
-          <span class="badge active" id="statStatus">IDLE</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Remaining ETA</span>
-          <span class="stat-val" id="statEta">--</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Reroutes</span>
-          <span class="stat-val" id="statReroutes">0</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Revision</span>
-          <span class="stat-val" id="statRevision">0</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Sim Time</span>
-          <span class="stat-val" id="statSimTime">0.0 s</span>
-        </div>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <button id="btnTiles" class="btn-sm">Tiles: OFF</button>
-        <span id="connBadge" class="badge err">Disconnected</span>
-      </div>
-    </header>
-
-    <div class="map-wrap">
+  </header>
+  <main class="workspace">
+    <section class="map-wrap" aria-label="Incident map">
       <div id="map"></div>
-    </div>
-
-    <section class="timeline-box">
-      <div class="timeline-head">Event Timeline (Last 20)</div>
-      <div class="timeline-list" id="timelineList"></div>
+      <div class="map-tools"><button id="tilesToggle" type="button">Tiles: Off</button></div>
+      <div class="prediction-banner" id="predictionBanner" role="status"></div>
+      <div class="legend" aria-label="Map legend">
+        <div class="legend-item"><span class="legend-line"></span>Route</div>
+        <div class="legend-item"><span class="legend-dot ambulance"></span>Ambulance</div>
+        <div class="legend-item"><span class="legend-dot"></span>Hospital</div>
+        <div class="legend-item"><span class="legend-dot junction"></span>Junction alert</div>
+        <div class="legend-item"><span class="legend-line predicted"></span>Predicted bottleneck</div>
+      </div>
     </section>
+    <aside class="role-panel" aria-live="polite">
+      <section class="role-content" data-panel="dispatch">
+        <h1 class="panel-heading">Dispatch</h1>
+        <p class="panel-subtitle">Create an incident and coordinate the response.</p>
+        <div class="card">
+          <h2 class="card-heading">New incident</h2>
+          <div class="form-row">
+            <label>Category
+              <select id="categoryInput">
+                <option value="trauma">Trauma</option>
+                <option value="cardiac">Cardiac</option>
+                <option value="general">General</option>
+              </select>
+            </label>
+            <label>Hour
+              <input id="hourInput" type="number" min="0" max="23" step="1" value="9">
+            </label>
+          </div>
+          <p class="hint">Click the map to set the location</p>
+          <div class="readout" id="locationReadout">16.50565, 80.64855</div>
+          <button class="button primary" id="createIncident">Create incident</button>
+        </div>
+        <div class="card" id="hospitalCard" hidden>
+          <h2 class="card-heading">Choose hospital</h2>
+          <div class="stack" id="rankedHospitals"></div>
+          <p class="empty" id="rankedEmpty" hidden>No eligible hospitals are available for this incident.</p>
+          <button class="button primary" id="dispatchRecommended" style="width:100%;margin-top:10px">Dispatch recommended unit</button>
+        </div>
+        <div class="card" id="scenarioCard" hidden>
+          <h2 class="card-heading">Scenario controls</h2>
+          <div class="scenario-grid">
+            <button class="button danger" id="blockAhead">Block road ahead</button>
+            <button class="button" id="congestionAhead">Add congestion ahead</button>
+          </div>
+          <div class="button-row" style="margin-top:9px">
+            <div class="speed-buttons">
+              <button class="button speed-button" data-speed="1">1x</button>
+              <button class="button speed-button" data-speed="2">2x</button>
+              <button class="button speed-button" data-speed="5">5x</button>
+            </div>
+            <label class="toggle-line">Lookahead <input id="lookaheadToggle" type="checkbox"></label>
+          </div>
+        </div>
+        <div class="card" id="comparisonCard" hidden>
+          <h2 class="card-heading">ClearPath vs conventional</h2>
+          <div id="comparisonBars"></div>
+        </div>
+        <button class="button secondary" id="resetSimulation">Reset</button>
+      </section>
+      <section class="role-content" data-panel="ambulance">
+        <h1 class="panel-heading">Ambulance</h1>
+        <div id="ambulanceIdle" class="empty">No active incident. Switch to Dispatch to create one.</div>
+        <div class="card" id="ambulanceCard" hidden>
+          <h2 class="card-heading">En route</h2>
+          <div class="destination" id="ambulanceDestination">Destination</div>
+          <div class="eta-large" id="ambulanceEta">--:--</div>
+          <div class="destination" id="distanceLeft">Distance remaining: --</div>
+          <div class="progress-track"><div class="progress-fill" id="progressBar"></div></div>
+          <div class="destination" id="progressLabel">0% complete</div>
+          <p class="hint" id="nextAlertText">No upcoming junction clearance.</p>
+          <label class="toggle-line" style="margin-top:12px">Mute voice cue <input id="muteVoice" type="checkbox"></label>
+        </div>
+      </section>
+      <section class="role-content" data-panel="police">
+        <h1 class="panel-heading">Police</h1>
+        <div id="policeIdle" class="empty">No junctions assigned. Waiting for dispatch.</div>
+        <div id="alertCards" class="stack"></div>
+      </section>
+      <section class="role-content" data-panel="hospital">
+        <h1 class="panel-heading">Hospital</h1>
+        <div id="hospitalIdle" class="empty">No incoming patient. Waiting for dispatch.</div>
+        <div class="card" id="incomingCard" hidden>
+          <h2 class="card-heading">Incoming patient</h2>
+          <div class="hospital-top"><span id="patientCategory">Patient</span><strong id="patientEta">--:--</strong></div>
+          <label class="toggle-line" style="margin-top:12px">Trauma bay ready <input id="bayReady" type="checkbox"></label>
+          <button class="button primary" id="confirmHandover" style="width:100%;margin-top:12px">Confirm handover</button>
+        </div>
+        <div class="card">
+          <h2 class="card-heading">Bed counter</h2>
+          <div class="stack" id="bedList"></div>
+        </div>
+      </section>
+    </aside>
   </main>
-
+  <section class="bottom" id="timeline">
+    <button class="timeline-toggle" id="timelineToggle" aria-expanded="false">
+      <span>Event timeline <span id="eventCount">(0)</span></span><span id="timelineChevron">Expand +</span>
+    </button>
+    <div class="timeline-list" id="timelineList" aria-label="Latest events"></div>
+  </section>
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <dialog id="guideDialog">
+    <div class="modal-head"><h2>Demo guide</h2><button class="modal-close" id="guideClose" aria-label="Close">×</button></div>
+    <div class="modal-body">
+      <ol>
+        <li>Create an incident from Dispatch by choosing a map location.</li>
+        <li>Dispatch the recommended ambulance to a hospital.</li>
+        <li>Switch to Police and acknowledge an active junction alert.</li>
+        <li>Switch to Dispatch and add congestion ahead.</li>
+        <li>Block the road ahead to demonstrate rerouting.</li>
+        <li>Switch to Hospital and confirm handover after arrival.</li>
+      </ol>
+    </div>
+  </dialog>
   <script src="/static/vendor/leaflet.js"></script>
   <script>
-    const BENZ_CIRCLE = [16.50565, 80.64855];
-    let selectedLatLng = [...BENZ_CIRCLE];
-    let currentEpoch = null;
-    let lastRevision = -1;
-    let lastSnapshot = null;
-    let allHospitals = [];
-    let tilesEnabled = false;
-    let ws = null;
-
-    // Initialize Leaflet map with canvas renderer for fast offline road network rendering
-    const map = L.map("map", { preferCanvas: true }).setView(BENZ_CIRCLE, 14);
-    const tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 19
-    });
-
-    const graphLayer = L.layerGroup().addTo(map);
-    const blockedLayer = L.layerGroup().addTo(map);
-    const routeLayer = L.layerGroup().addTo(map);
-    const hospitalLayer = L.layerGroup().addTo(map);
-    const alertLayer = L.layerGroup().addTo(map);
-    const vehicleLayer = L.layerGroup().addTo(map);
-
-    let clickPin = L.circleMarker(BENZ_CIRCLE, {
-      radius: 6,
-      color: "#38bdf8",
-      fillColor: "#38bdf8",
-      fillOpacity: 0.85
-    }).addTo(map).bindTooltip("Selected Origin");
-
-    map.on("click", (e) => {
-      selectedLatLng = [Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))];
-      clickPin.setLatLng(selectedLatLng);
-      document.getElementById("selectedCoords").textContent =
-        `Map click: ${selectedLatLng[0].toFixed(5)}, ${selectedLatLng[1].toFixed(5)}`;
-    });
-
-    function showError(msg) {
-      const el = document.getElementById("errorBanner");
-      if (!msg) {
-        el.style.display = "none";
-        el.textContent = "";
-        return;
-      }
-      el.textContent = msg;
-      el.style.display = "block";
-    }
-
-    async function apiPost(path, body = null) {
-      showError("");
-      const role = document.getElementById("roleSelect").value;
-      const opts = {
-        method: "POST",
-        headers: {
-          "X-Demo-Role": role,
-          "Content-Type": "application/json"
-        }
+    (() => {
+      "use strict";
+      const ORIGIN = [16.50565, 80.64855];
+      const VALID_ROLES = ["dispatch", "ambulance", "police", "hospital"];
+      const $ = (id) => document.getElementById(id);
+      const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+      const roleFromHash = () => {
+        const value = location.hash.slice(1).toLowerCase();
+        return VALID_ROLES.includes(value) ? value : "dispatch";
       };
-      if (body !== null) {
-        opts.body = JSON.stringify(body);
+      let currentRole = roleFromHash();
+      let selectedLocation = [...ORIGIN];
+      let snapshot = null;
+      let epoch = null;
+      let revision = -1;
+      let ws;
+      let reconnectTimer;
+      let tilesOn = false;
+      let routeKey = "";
+      let hospitals = [];
+      let seenEvents = new Set();
+      let clearedAlerts = new Map();
+      let lastPredictionKey;
+      let localBayReady = false;
+      const map = L.map("map", { preferCanvas: true, zoomControl: true }).setView(ORIGIN, 14);
+      const canvas = L.canvas({ padding: 0.5 });
+      const tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors", maxZoom: 19
+      });
+      const graphLayer = L.layerGroup().addTo(map);
+      const routeLayer = L.layerGroup().addTo(map);
+      const hospitalLayer = L.layerGroup().addTo(map);
+      const alertLayer = L.layerGroup().addTo(map);
+      const blockedLayer = L.layerGroup().addTo(map);
+      const predictionLayer = L.layerGroup().addTo(map);
+      const vehicleLayer = L.layerGroup().addTo(map);
+      const selectedPin = L.circleMarker(ORIGIN, { radius: 5, color: "#b9d9e8", fillColor: "#56a8d8", fillOpacity: .9, weight: 1 }).addTo(map);
+      selectedPin.bindTooltip("Incident location");
+      const ambulanceIcon = L.divIcon({ className: "", html: '<div class="ambulance-marker"></div>', iconSize: [17, 17], iconAnchor: [8, 8] });
+      function setRole(nextRole, updateHash = true) {
+        currentRole = VALID_ROLES.includes(nextRole) ? nextRole : "dispatch";
+        document.querySelectorAll(".role-tab").forEach((tab) => {
+          tab.setAttribute("aria-selected", String(tab.dataset.role === currentRole));
+        });
+        document.querySelectorAll(".role-content").forEach((panel) => {
+          panel.classList.toggle("active", panel.dataset.panel === currentRole);
+        });
+        if (updateHash && location.hash !== `#${currentRole}`) history.replaceState(null, "", `#${currentRole}`);
       }
-      try {
-        const res = await fetch(path, opts);
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          showError(`${res.status}: ${data.error || res.statusText}`);
+      function toast(message, type = "") {
+        const node = document.createElement("div");
+        node.className = `toast ${type}`.trim();
+        node.textContent = message;
+        $("toasts").appendChild(node);
+        window.setTimeout(() => node.remove(), 3000);
+      }
+      async function api(method, path, body) {
+        const options = { method, headers: { "X-Demo-Role": currentRole } };
+        if (method === "POST") {
+          options.headers["Content-Type"] = "application/json";
+          options.body = JSON.stringify(body || {});
         }
-      } catch (err) {
-        showError(`Network error: ${err.message}`);
+        try {
+          const response = await fetch(path, options);
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || `${response.status} ${response.statusText}`);
+          return data;
+        } catch (error) {
+          toast(error.message || "Network request failed", "error");
+          return null;
+        }
       }
-    }
-
-    async function loadOfflineGraphAndHospitals() {
-      try {
-        const [graphRes, hospRes] = await Promise.all([
-          fetch("/api/graph"),
-          fetch("/api/hospitals")
-        ]);
-        if (graphRes.ok) {
-          const gData = await graphRes.json();
-          for (const seg of gData.segments || []) {
-            L.polyline(seg, {
-              color: "#475569",
-              weight: 1.2,
-              opacity: 0.45,
-              interactive: false
-            }).addTo(graphLayer);
+      function formatClock(seconds) {
+        if (!Number.isFinite(Number(seconds))) return "--:--";
+        const total = Math.max(0, Math.floor(Number(seconds)));
+        return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+      }
+      function statusClass(status) {
+        if (["ARRIVED", "HANDOVER_COMPLETE"].includes(status)) return "success";
+        if (status === "NO_ROUTE") return "error";
+        if (["REROUTING", "IN_TRANSIT"].includes(status)) return "dispatch";
+        return "";
+      }
+      function eventIdentity(event) {
+        return event.id ?? `${event.sim_time_s}:${event.kind}:${JSON.stringify(event.payload || {})}`;
+      }
+      function announceEvents(events, initial) {
+        for (const event of events) {
+          const key = eventIdentity(event);
+          if (seenEvents.has(key)) continue;
+          seenEvents.add(key);
+          if (initial) continue;
+          if (event.kind === "dispatched") toast("Ambulance dispatched.", "success");
+          if (event.kind === "rerouted" || event.kind === "predictive_reroute") toast("Route updated. Ambulance rerouted.", "success");
+          if (event.kind === "alert_active") toast(`Junction ${event.payload?.node ?? ""} alert is active.`);
+          if (event.kind === "arrived") toast("Ambulance has arrived at the hospital.", "success");
+        }
+        if (seenEvents.size > 200) seenEvents = new Set([...seenEvents].slice(-100));
+      }
+      function renderHeader(snap) {
+        $("statusChip").textContent = snap.status || "IDLE";
+        $("statusChip").className = `chip ${statusClass(snap.status)}`;
+        $("headerEta").textContent = ["IN_TRANSIT", "REROUTING"].includes(snap.status) ? formatClock(snap.remaining_eta_s) : "--:--";
+        $("headerReroutes").textContent = String(snap.reroutes ?? 0);
+        $("headerRevision").textContent = String(snap.revision ?? 0);
+        $("createIncident").disabled = !["IDLE", "INCIDENT_CREATED", "HANDOVER_COMPLETE", "NO_ROUTE"].includes(snap.status);
+      }
+      function syncHospitals(snap) {
+        const byId = new Map(hospitals.map((hospital) => [hospital.id, { ...hospital }]));
+        for (const item of snap.ranked || []) if (item.hospital) byId.set(item.hospital.id, { ...byId.get(item.hospital.id), ...item.hospital });
+        if (snap.destination) byId.set(snap.destination.id, { ...byId.get(snap.destination.id), ...snap.destination });
+        for (const event of snap.timeline || []) {
+          if (event.kind === "beds_updated" && event.payload?.hospital_id && byId.has(event.payload.hospital_id)) {
+            const hospital = byId.get(event.payload.hospital_id);
+            hospital.beds = event.payload.beds;
           }
         }
-        if (hospRes.ok) {
-          const hData = await hospRes.json();
-          allHospitals = hData.hospitals || [];
-          renderHospitals(lastSnapshot);
-        }
-      } catch (err) {
-        showError(`Failed to load initial map data: ${err.message}`);
+        hospitals = [...byId.values()];
       }
-    }
-
-    function syncHospitalsFromSnapshot(snap) {
-      if (!snap) return;
-      const byId = new Map(allHospitals.map((h) => [h.id, { ...h }]));
-      for (const item of snap.ranked || []) {
-        if (item.hospital) {
-          byId.set(item.hospital.id, { ...item.hospital });
+      function renderHospitalMarkers() {
+        hospitalLayer.clearLayers();
+        for (const hospital of hospitals) {
+          L.circleMarker([hospital.lat, hospital.lon], {
+            radius: 6, color: "#b5e5c7", fillColor: "#69c69a", fillOpacity: .95, weight: 1.5
+          }).bindTooltip(`${hospital.name} · ${hospital.beds} beds`).addTo(hospitalLayer);
         }
       }
-      if (snap.destination) {
-        byId.set(snap.destination.id, { ...snap.destination });
+      function renderRanked(snap) {
+        const ranked = snap.ranked || [];
+        $("hospitalCard").hidden = !snap.incident;
+        $("rankedEmpty").hidden = ranked.length > 0;
+        $("dispatchRecommended").disabled = !ranked.length || snap.status !== "INCIDENT_CREATED";
+        $("rankedHospitals").innerHTML = ranked.map((item) => {
+          const h = item.hospital;
+          const fmt = (seconds) => `${(Number(seconds || 0) / 60).toFixed(1)} min`;
+          return `<div class="hospital-row">
+            <div class="hospital-top"><span class="hospital-name">${escapeHtml(h.name)}${item.rank === 1 ? '<span class="recommend">Recommended</span>' : ""}</span><span class="chip">${Number(h.beds ?? 0)} beds</span></div>
+            <div class="hospital-metrics"><span>Travel <b>${fmt(item.travel_eta_s)}</b></span><span>Intake <b>${fmt(item.intake_delay_s)}</b></span><span>Time to care <b>${fmt(item.time_to_care_s)}</b></span></div>
+          </div>`;
+        }).join("");
       }
-      for (const ev of snap.timeline || []) {
-        if (ev.kind === "beds_updated" && ev.payload && byId.has(ev.payload.hospital_id)) {
-          const h = byId.get(ev.payload.hospital_id);
-          h.beds = ev.payload.beds;
-          byId.set(h.id, h);
+      function renderScenario(snap) {
+        const dispatched = ["IN_TRANSIT", "REROUTING", "ARRIVED"].includes(snap.status);
+        $("scenarioCard").hidden = !dispatched;
+        const moving = ["IN_TRANSIT", "REROUTING"].includes(snap.status);
+        $("blockAhead").disabled = !moving;
+        $("congestionAhead").disabled = !moving;
+        document.querySelectorAll(".speed-button").forEach((button) => {
+          button.disabled = !moving;
+          button.classList.toggle("primary", Number(button.dataset.speed) === Number(snap.speed));
+        });
+        $("lookaheadToggle").checked = Boolean(snap.lookahead_enabled);
+        $("lookaheadToggle").disabled = !moving;
+      }
+      function renderComparison(snap) {
+        const comparison = snap.comparison;
+        $("comparisonCard").hidden = !comparison;
+        if (!comparison) return;
+        const baseline = comparison.baseline?.time_to_care_s;
+        const clearpath = comparison.clearpath?.time_to_care_s;
+        const maximum = Math.max(Number(baseline) || 0, Number(clearpath) || 0, 1);
+        const bar = (label, value, cls) => `<div class="compare-row"><span>${label}</span><div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(0, Math.min(100, (Number(value) || 0) / maximum * 100))}%"></div></div><strong>${value == null ? "—" : `${(Number(value) / 60).toFixed(1)}m`}</strong></div>`;
+        $("comparisonBars").innerHTML = `${bar("Baseline", baseline, "")}${bar("ClearPath", clearpath, "clearpath")}
+          <p class="saving">Saved ${Number(comparison.saved_s || 0).toFixed(0)}s · ${Number(comparison.saved_pct || 0).toFixed(1)}%</p>
+          <p class="note">${escapeHtml(comparison.note || "")}</p>`;
+      }
+      function renderAmbulance(snap) {
+        const active = Boolean(snap.incident) && !["IDLE", "HANDOVER_COMPLETE"].includes(snap.status);
+        $("ambulanceIdle").hidden = active;
+        $("ambulanceCard").hidden = !active;
+        if (!active) return;
+        $("ambulanceDestination").textContent = snap.destination?.name || "Awaiting hospital assignment";
+        $("ambulanceEta").textContent = formatClock(snap.remaining_eta_s);
+        $("distanceLeft").textContent = `Distance remaining: ${(Number(snap.remaining_distance_m || 0) / 1000).toFixed(2)} km`;
+        const progress = Math.max(0, Math.min(100, Number(snap.progress_pct) || 0));
+        $("progressBar").style.width = `${progress}%`;
+        $("progressLabel").textContent = `${progress.toFixed(0)}% complete`;
+        const next = snap.next_alert;
+        $("nextAlertText").textContent = next ? `Next junction clearance in ${Math.max(0, Math.round(next.eta_to_junction_s))} s` : "No upcoming junction clearance.";
+      }
+      function renderPolice(snap) {
+        const now = Date.now();
+        const alertsById = new Map((snap.alerts || []).map((alert) => [String(alert.id), alert]));
+        for (const alert of alertsById.values()) {
+          if (alert.status === "cleared") {
+            const existing = clearedAlerts.get(String(alert.id));
+            clearedAlerts.set(String(alert.id), { alert, expiresAt: existing?.expiresAt ?? now + 10000 });
+          }
         }
-      }
-      if (byId.size > 0) {
-        allHospitals = Array.from(byId.values());
-      }
-    }
-
-    function renderHospitals(snap) {
-      const container = document.getElementById("hospitalList");
-      container.innerHTML = "";
-      hospitalLayer.clearLayers();
-
-      const rankedMap = new Map();
-      for (const item of (snap && snap.ranked) || []) {
-        rankedMap.set(item.hospital.id, item);
-      }
-
-      const ordered = [...allHospitals].sort((a, b) => {
-        const ra = rankedMap.has(a.id) ? rankedMap.get(a.id).rank : 999;
-        const rb = rankedMap.has(b.id) ? rankedMap.get(b.id).rank : 999;
-        return ra - rb;
-      });
-
-      for (const h of ordered) {
-        const rankedInfo = rankedMap.get(h.id);
-        const isDest = snap && snap.destination && snap.destination.id === h.id;
-
-        L.circleMarker([h.lat, h.lon], {
-          radius: isDest ? 9 : 7,
-          color: "#16a34a",
-          fillColor: "#22c55e",
-          fillOpacity: 0.9,
-          weight: isDest ? 3 : 1.5
-        })
-          .bindTooltip(`${h.name} (beds: ${h.beds})`)
-          .addTo(hospitalLayer);
-
-        const div = document.createElement("div");
-        div.className = "list-item";
-        const ttc = rankedInfo
-          ? `${(rankedInfo.time_to_care_s / 60).toFixed(1)} min TTC (travel ${(rankedInfo.travel_eta_s / 60).toFixed(1)}m)`
-          : "Unranked / ineligible";
-        const rankBadge = rankedInfo ? `#${rankedInfo.rank}` : "—";
-
-        div.innerHTML = `
-          <div class="list-item-top">
-            <span><strong>${rankBadge}</strong> ${h.name}</span>
-            <span class="badge ${h.beds > 0 ? "ok" : "err"}">${h.beds} beds</span>
-          </div>
-          <div class="list-item-top">
-            <span class="muted">${ttc}</span>
-            <div style="display:flex;gap:4px;">
-              <button class="btn-sm" data-beds-dec="${h.id}">-</button>
-              <button class="btn-sm" data-beds-inc="${h.id}">+</button>
-              ${rankedInfo ? `<button class="btn-sm primary" data-pick-hosp="${h.id}">Go</button>` : ""}
+        for (const [id, cached] of clearedAlerts) {
+          if (cached.expiresAt <= now) clearedAlerts.delete(id);
+          else if (!alertsById.has(id)) alertsById.set(id, cached.alert);
+        }
+        const alerts = [...alertsById.values()].sort((a, b) => Number(a.eta_to_junction_s) - Number(b.eta_to_junction_s));
+        $("policeIdle").hidden = alerts.length > 0;
+        $("alertCards").innerHTML = alerts.map((alert) => {
+          const status = String(alert.status || "pending").toLowerCase();
+          const active = status === "active";
+          const acknowledged = Boolean(alert.acknowledged ?? alert.acked ?? false);
+          return `<article class="alert-card ${status === "cleared" ? "cleared" : ""}">
+            <div class="alert-top"><strong>Junction ${escapeHtml(alert.node)}${acknowledged ? '<span class="ack-tag">Acknowledged</span>' : ""}</strong><span class="alert-status ${status} ${active ? "pulse" : ""}">${escapeHtml(status)}</span></div>
+            <div class="destination">${Math.max(0, Math.round(Number(alert.eta_to_junction_s) || 0))} seconds to junction</div>
+            <div class="alert-actions">
+              <button class="button" data-ack="${escapeHtml(alert.id)}" ${!active || acknowledged ? "disabled" : ""}>Acknowledge</button>
+              <button class="button primary" data-ready="${escapeHtml(alert.id)}" ${!active ? "disabled" : ""}>Mark ready</button>
             </div>
-          </div>
-        `;
-        container.appendChild(div);
+          </article>`;
+        }).join("");
       }
-
-      container.querySelectorAll("[data-beds-dec]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-beds-dec");
-          const h = allHospitals.find((x) => x.id === id);
-          const nextBeds = Math.max(0, (h ? h.beds : 0) - 1);
-          apiPost(`/api/hospitals/${id}/beds`, { beds: nextBeds });
-        });
-      });
-
-      container.querySelectorAll("[data-beds-inc]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-beds-inc");
-          const h = allHospitals.find((x) => x.id === id);
-          const nextBeds = (h ? h.beds : 0) + 1;
-          apiPost(`/api/hospitals/${id}/beds`, { beds: nextBeds });
-        });
-      });
-
-      container.querySelectorAll("[data-pick-hosp]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-pick-hosp");
-          apiPost("/api/dispatch", { hospital_id: id });
-        });
-      });
-    }
-
-    function renderAlerts(snap) {
-      const container = document.getElementById("alertList");
-      alertLayer.clearLayers();
-      const alerts = (snap && snap.alerts) || [];
-      if (alerts.length === 0) {
-        container.innerHTML = '<span class="muted">No active alerts</span>';
-        return;
+      function renderBeds() {
+        $("bedList").innerHTML = hospitals.map((hospital) => `<div class="bed-row">
+          <span class="bed-name">${escapeHtml(hospital.name)}</span>
+          <div class="bed-controls"><button class="button" data-bed-delta="-1" data-hospital="${escapeHtml(hospital.id)}" aria-label="Decrease beds at ${escapeHtml(hospital.name)}">−</button>
+          <span class="bed-count">${Number(hospital.beds ?? 0)}</span>
+          <button class="button" data-bed-delta="1" data-hospital="${escapeHtml(hospital.id)}" aria-label="Increase beds at ${escapeHtml(hospital.name)}">+</button></div>
+        </div>`).join("");
       }
-
-      container.innerHTML = "";
-      for (const a of alerts) {
-        const isActive = a.status === "active";
-        const color = isActive ? "#f97316" : "#94a3b8";
-        L.circleMarker([a.lat, a.lon], {
-          radius: isActive ? 8 : 6,
-          color: color,
-          fillColor: color,
-          fillOpacity: 0.9
-        })
-          .bindTooltip(`Junction ${a.node} [${a.status}] (${a.eta_to_junction_s}s)`)
-          .addTo(alertLayer);
-
-        const badgeClass = isActive ? "warn" : a.status === "ready" ? "ok" : "";
-        const div = document.createElement("div");
-        div.className = "list-item";
-        div.innerHTML = `
-          <div class="list-item-top">
-            <span>Node ${a.node}</span>
-            <span class="badge ${badgeClass}">${a.status}${a.acked ? " (ack)" : ""}</span>
-          </div>
-          <div class="list-item-top">
-            <span class="muted">ETA: ${Number(a.eta_to_junction_s).toFixed(1)} s</span>
-            <div style="display:flex;gap:4px;">
-              <button class="btn-sm" data-ack="${a.id}">Ack</button>
-              <button class="btn-sm success" data-ready="${a.id}">Ready</button>
-            </div>
-          </div>
-        `;
-        container.appendChild(div);
+      function renderHospital(snap) {
+        const incoming = Boolean(snap.incident) && !["IDLE", "HANDOVER_COMPLETE"].includes(snap.status);
+        $("hospitalIdle").hidden = incoming;
+        $("incomingCard").hidden = !incoming;
+        if (incoming) {
+          $("patientCategory").textContent = `${snap.incident.category || "General"} patient`;
+          $("patientEta").textContent = formatClock(snap.remaining_eta_s);
+          $("bayReady").checked = localBayReady;
+        }
+        $("confirmHandover").disabled = snap.status !== "ARRIVED";
       }
-
-      container.querySelectorAll("[data-ack]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          apiPost(`/api/alerts/${btn.getAttribute("data-ack")}/ack`);
-        });
-      });
-      container.querySelectorAll("[data-ready]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          apiPost(`/api/alerts/${btn.getAttribute("data-ready")}/ready`);
-        });
-      });
-    }
-
-    function applySnapshot(snap) {
-      if (!snap || typeof snap.revision !== "number") return;
-      if (currentEpoch !== null && snap.epoch === currentEpoch && snap.revision < lastRevision) {
-        return;
+      function renderTimeline(events) {
+        const list = [...events].slice(-20).reverse();
+        $("eventCount").textContent = `(${list.length})`;
+        $("timelineList").innerHTML = list.map((event) => {
+          const kind = String(event.kind || "event");
+          const dotClass = kind.includes("alert") ? "alert" : kind.includes("rerout") || kind.includes("predict") ? "route" : kind === "arrived" || kind.includes("handover") ? "arrival" : ["dispatched", "incident_created"].includes(kind) ? "dispatch" : "";
+          const time = Number(event.sim_time_s || 0).toFixed(0);
+          const details = Object.keys(event.payload || {}).length ? ` · ${JSON.stringify(event.payload)}` : "";
+          return `<div class="event"><span class="event-dot ${dotClass}"></span><time>${time}s</time><span>${escapeHtml(kind.replaceAll("_", " "))}${escapeHtml(details)}</span></div>`;
+        }).join("");
       }
-      currentEpoch = snap.epoch;
-      lastRevision = snap.revision;
-      lastSnapshot = snap;
-
-      // Top bar stats
-      const statusEl = document.getElementById("statStatus");
-      statusEl.textContent = snap.status;
-      statusEl.className = "badge " + (
-        snap.status === "ARRIVED" || snap.status === "HANDOVER_COMPLETE"
-          ? "ok"
-          : snap.status === "NO_ROUTE"
-          ? "err"
-          : snap.status === "REROUTING"
-          ? "warn"
-          : "active"
-      );
-
-      document.getElementById("statEta").textContent =
-        snap.status === "IN_TRANSIT"
-          ? `${(snap.remaining_eta_s / 60).toFixed(1)} min (${snap.remaining_eta_s.toFixed(0)}s)`
-          : "--";
-      document.getElementById("statReroutes").textContent = String(snap.reroutes ?? 0);
-      document.getElementById("statRevision").textContent = String(snap.revision);
-      document.getElementById("statSimTime").textContent = `${Number(snap.sim_time_s || 0).toFixed(1)} s`;
-
-      // Speed and Lookahead buttons
-      document.querySelectorAll(".speed-btn").forEach((btn) => {
-        btn.classList.toggle("active-btn", Number(btn.getAttribute("data-speed")) === snap.speed);
-      });
-      const laBtn = document.getElementById("btnLookahead");
-      laBtn.textContent = `Lookahead: ${snap.lookahead_enabled ? "ON" : "OFF"}`;
-      laBtn.classList.toggle("active-btn", Boolean(snap.lookahead_enabled));
-
-      // Route polyline
-      routeLayer.clearLayers();
-      if (snap.route_geometry && snap.route_geometry.length > 0) {
-        L.polyline(snap.route_geometry, {
-          color: "#3b82f6",
-          weight: 5,
-          opacity: 0.9
-        }).addTo(routeLayer);
-      }
-
-      // Ambulance marker
-      vehicleLayer.clearLayers();
-      if (snap.position) {
-        L.circleMarker(snap.position, {
-          radius: 8,
-          color: "#ffffff",
-          weight: 2,
-          fillColor: "#ef4444",
-          fillOpacity: 1
-        }).bindTooltip("Ambulance").addTo(vehicleLayer);
-      }
-
-      // Blocked radius circles from timeline blockage_injected events
-      blockedLayer.clearLayers();
-      for (const ev of snap.timeline || []) {
-        if (ev.kind === "blockage_injected" && ev.payload) {
-          L.circle([ev.payload.lat, ev.payload.lon], {
-            radius: ev.payload.radius_m || 120,
-            color: "#ef4444",
-            fillColor: "#ef4444",
-            fillOpacity: 0.22,
-            weight: 1.5
+      function renderMap(snap) {
+        const geometry = snap.route_geometry || [];
+        const nextRouteKey = geometry.length ? JSON.stringify(geometry) : "";
+        if (nextRouteKey !== routeKey) {
+          routeKey = nextRouteKey;
+          routeLayer.clearLayers();
+          if (geometry.length) {
+            L.polyline(geometry, { color: "#56a8d8", weight: 10, opacity: .24, interactive: false }).addTo(routeLayer);
+            L.polyline(geometry, { color: "#56a8d8", weight: 4, opacity: .98, interactive: false }).addTo(routeLayer);
+            map.fitBounds(L.latLngBounds(geometry), { padding: [32, 32], maxZoom: 15 });
+          }
+        }
+        vehicleLayer.clearLayers();
+        if (snap.position) L.marker(snap.position, { icon: ambulanceIcon, keyboard: false }).bindTooltip("Ambulance").addTo(vehicleLayer);
+        blockedLayer.clearLayers();
+        for (const event of snap.timeline || []) {
+          if (event.kind !== "blockage_injected" || !event.payload?.lat || !event.payload?.lon) continue;
+          L.circle([event.payload.lat, event.payload.lon], {
+            radius: Number(event.payload.radius_m || 120), color: "#e27676", fillColor: "#e27676", fillOpacity: .18, weight: 1
           }).addTo(blockedLayer);
         }
-      }
-
-      // Hospitals, alerts, and timeline
-      syncHospitalsFromSnapshot(snap);
-      renderHospitals(snap);
-      renderAlerts(snap);
-
-      const tl = document.getElementById("timelineList");
-      tl.innerHTML = "";
-      for (const ev of [...(snap.timeline || [])].reverse()) {
-        const line = document.createElement("div");
-        line.textContent = `[t=${Number(ev.sim_time_s).toFixed(1)}s] ${ev.kind} ${JSON.stringify(ev.payload)}`;
-        tl.appendChild(line);
-      }
-    }
-
-    function connectWS() {
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const badge = document.getElementById("connBadge");
-      ws = new WebSocket(`${proto}//${location.host}/ws`);
-
-      ws.onopen = () => {
-        badge.textContent = "Connected";
-        badge.className = "badge ok";
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === "state" && msg.data) {
-            applySnapshot(msg.data);
-          }
-        } catch (err) {
-          console.error("Failed to parse WS message", err);
+        alertLayer.clearLayers();
+        for (const alert of snap.alerts || []) {
+          const colors = { pending: "#9aa8ae", active: "#e7a24c", ready: "#69c69a", cleared: "#626d72" };
+          const color = colors[alert.status] || colors.pending;
+          L.circleMarker([alert.lat, alert.lon], { radius: alert.status === "active" ? 7 : 5, color, fillColor: color, fillOpacity: .95, weight: 1.5 })
+            .bindTooltip(`Junction ${alert.node} · ${alert.status}`).addTo(alertLayer);
         }
-      };
-
-      ws.onclose = () => {
-        badge.textContent = "Reconnecting...";
-        badge.className = "badge err";
-        setTimeout(connectWS, 1500);
-      };
-
-      ws.onerror = () => {
-        ws.close();
-      };
-    }
-
-    // Wire UI buttons
-    document.getElementById("btnCreateIncident").addEventListener("click", () => {
-      const category = document.getElementById("categorySelect").value;
-      const hour = Number(document.getElementById("hourInput").value || 9);
-      apiPost("/api/incidents", {
-        lat: selectedLatLng[0],
-        lon: selectedLatLng[1],
-        category,
-        hour
-      });
-    });
-
-    document.getElementById("btnDispatch").addEventListener("click", () => {
-      apiPost("/api/dispatch", {});
-    });
-
-    document.getElementById("btnBlockAhead").addEventListener("click", () => {
-      apiPost("/api/inject/blockage", { ahead_m: 600, radius_m: 120 });
-    });
-
-    document.querySelectorAll(".speed-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        apiPost("/api/speed", { speed: Number(btn.getAttribute("data-speed")) });
-      });
-    });
-
-    document.getElementById("btnLookahead").addEventListener("click", () => {
-      const current = lastSnapshot ? Boolean(lastSnapshot.lookahead_enabled) : true;
-      apiPost("/api/lookahead", { enabled: !current });
-    });
-
-    document.getElementById("btnHandover").addEventListener("click", () => {
-      apiPost("/api/handover");
-    });
-
-    document.getElementById("btnReset").addEventListener("click", () => {
-      apiPost("/api/reset");
-    });
-
-    document.getElementById("btnTiles").addEventListener("click", () => {
-      tilesEnabled = !tilesEnabled;
-      const btn = document.getElementById("btnTiles");
-      if (tilesEnabled) {
-        tileLayer.addTo(map);
-        btn.textContent = "Tiles: ON";
-        btn.classList.add("active-btn");
-      } else {
-        map.removeLayer(tileLayer);
-        btn.textContent = "Tiles: OFF";
-        btn.classList.remove("active-btn");
+        predictionLayer.clearLayers();
+        const prediction = snap.prediction;
+        $("predictionBanner").style.display = prediction ? "block" : "none";
+        if (prediction) {
+          const action = prediction.acted ? "Rerouting" : "Monitoring";
+          $("predictionBanner").textContent = `Predicted bottleneck in ~${Number(prediction.lead_min || 0).toFixed(1)} min. ${action}`;
+          for (const segment of prediction.bottleneck_segments || []) {
+            L.polyline(segment, { color: "#e7a24c", weight: 7, opacity: .9, dashArray: "8 8", interactive: false }).addTo(predictionLayer);
+          }
+        }
       }
-    });
-
-    loadOfflineGraphAndHospitals();
-    connectWS();
+      function clearSimulationLayers() {
+        routeKey = "";
+        routeLayer.clearLayers();
+        blockedLayer.clearLayers();
+        predictionLayer.clearLayers();
+        alertLayer.clearLayers();
+        vehicleLayer.clearLayers();
+        $("predictionBanner").style.display = "none";
+      }
+      function applySnapshot(snap) {
+        if (!snap || typeof snap.revision !== "number") return;
+        if (epoch === snap.epoch && snap.revision < revision) return;
+        const initial = epoch !== snap.epoch;
+        const previousReroutes = snapshot?.reroutes ?? 0;
+        if (initial) {
+          epoch = snap.epoch;
+          revision = -1;
+          seenEvents.clear();
+          clearedAlerts.clear();
+          clearSimulationLayers();
+        }
+        revision = snap.revision;
+        snapshot = snap;
+        const predictionKey = JSON.stringify(snap.prediction ?? null);
+        if (predictionKey !== lastPredictionKey) {
+          console.info("snapshot.prediction changed:", snap.prediction);
+          lastPredictionKey = predictionKey;
+        }
+        const events = snap.timeline || [];
+        announceEvents(events, initial);
+        if (!initial && Number(snap.reroutes || 0) > Number(previousReroutes) && !$("muteVoice").checked && "speechSynthesis" in window) {
+          try { window.speechSynthesis.speak(new SpeechSynthesisUtterance("Rerouting")); } catch (error) { console.warn("Voice cue unavailable", error); }
+        }
+        renderHeader(snap);
+        syncHospitals(snap);
+        renderHospitalMarkers();
+        renderRanked(snap);
+        renderScenario(snap);
+        renderComparison(snap);
+        renderAmbulance(snap);
+        renderPolice(snap);
+        renderBeds();
+        renderHospital(snap);
+        renderTimeline(events);
+        renderMap(snap);
+      }
+      function setConnection(connected) {
+        const badge = $("connectionBadge");
+        badge.textContent = connected ? "Live" : "Reconnecting";
+        badge.className = `connection ${connected ? "live" : "reconnecting"}`;
+      }
+      function connect() {
+        window.clearTimeout(reconnectTimer);
+        ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+        ws.onopen = () => setConnection(true);
+        ws.onmessage = (message) => {
+          try {
+            const data = JSON.parse(message.data);
+            if (data.type === "state") applySnapshot(data.data);
+          } catch (error) { console.error("Could not read WebSocket state", error); }
+        };
+        ws.onclose = () => {
+          setConnection(false);
+          reconnectTimer = window.setTimeout(connect, 1500);
+        };
+        ws.onerror = () => ws.close();
+      }
+      async function loadMapData() {
+        const [graphData, hospitalData] = await Promise.all([api("GET", "/api/graph"), api("GET", "/api/hospitals")]);
+        if (graphData?.segments) {
+          for (const segment of graphData.segments) {
+            L.polyline(segment, { renderer: canvas, color: "#9ba6ab", weight: 1, opacity: .22, interactive: false }).addTo(graphLayer);
+          }
+        }
+        if (hospitalData?.hospitals) {
+          hospitals = hospitalData.hospitals;
+          if (snapshot) syncHospitals(snapshot);
+          renderHospitalMarkers();
+          renderBeds();
+        }
+      }
+      map.on("click", (event) => {
+        selectedLocation = [Number(event.latlng.lat.toFixed(6)), Number(event.latlng.lng.toFixed(6))];
+        selectedPin.setLatLng(selectedLocation);
+        $("locationReadout").textContent = `${selectedLocation[0].toFixed(5)}, ${selectedLocation[1].toFixed(5)}`;
+      });
+      document.querySelectorAll(".role-tab").forEach((tab) => tab.addEventListener("click", () => setRole(tab.dataset.role)));
+      window.addEventListener("hashchange", () => setRole(roleFromHash()));
+      $("createIncident").addEventListener("click", () => {
+        const hour = Number($("hourInput").value);
+        if (!Number.isFinite(hour) || hour < 0 || hour > 23) { toast("Hour must be between 0 and 23.", "error"); return; }
+        api("POST", "/api/incidents", { lat: selectedLocation[0], lon: selectedLocation[1], category: $("categoryInput").value, hour });
+      });
+      $("dispatchRecommended").addEventListener("click", () => {
+        const hospitalId = snapshot?.ranked?.[0]?.hospital?.id;
+        if (hospitalId) api("POST", "/api/dispatch", { hospital_id: hospitalId });
+      });
+      $("blockAhead").addEventListener("click", () => api("POST", "/api/inject/blockage", { ahead_m: 600, radius_m: 120 }));
+      $("congestionAhead").addEventListener("click", () => api("POST", "/api/inject/congestion", { ahead_m: 800, length: 8, growth_per_min: .6 }));
+      document.querySelectorAll(".speed-button").forEach((button) => button.addEventListener("click", () => api("POST", "/api/speed", { speed: Number(button.dataset.speed) })));
+      $("lookaheadToggle").addEventListener("change", (event) => api("POST", "/api/lookahead", { enabled: event.target.checked }));
+      $("resetSimulation").addEventListener("click", async () => {
+        const response = await api("POST", "/api/reset", {});
+        if (response) clearSimulationLayers();
+      });
+      $("confirmHandover").addEventListener("click", () => api("POST", "/api/handover", {}));
+      $("bayReady").addEventListener("change", (event) => { localBayReady = event.target.checked; });
+      $("alertCards").addEventListener("click", async (event) => {
+        const button = event.target.closest("button");
+        if (!button || button.disabled) return;
+        if (button.dataset.ack) {
+          const response = await api("POST", `/api/alerts/${encodeURIComponent(button.dataset.ack)}/ack`, {});
+          const updated = response?.alerts?.find((alert) => alert.id === button.dataset.ack);
+          if (updated) toast(`Junction ${updated.node} acknowledged.`, "success");
+        }
+        if (button.dataset.ready) {
+          const response = await api("POST", `/api/alerts/${encodeURIComponent(button.dataset.ready)}/ready`, {});
+          const updated = response?.alerts?.find((alert) => alert.id === button.dataset.ready);
+          if (updated) toast(`Junction ${updated.node} is ${updated.status}.`, "success");
+        }
+      });
+      $("bedList").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-bed-delta]");
+        if (!button) return;
+        const hospital = hospitals.find((item) => item.id === button.dataset.hospital);
+        if (!hospital) return;
+        const beds = Math.max(0, Number(hospital.beds || 0) + Number(button.dataset.bedDelta));
+        api("POST", `/api/hospitals/${encodeURIComponent(hospital.id)}/beds`, { beds });
+      });
+      $("tilesToggle").addEventListener("click", () => {
+        tilesOn = !tilesOn;
+        if (tilesOn) tileLayer.addTo(map);
+        else map.removeLayer(tileLayer);
+        $("tilesToggle").textContent = `Tiles: ${tilesOn ? "On" : "Off"}`;
+      });
+      $("timelineToggle").addEventListener("click", () => {
+        const expanded = $("timeline").classList.toggle("open");
+        $("timelineToggle").setAttribute("aria-expanded", String(expanded));
+        $("timelineChevron").textContent = expanded ? "Collapse −" : "Expand +";
+      });
+      $("guideOpen").addEventListener("click", () => $("guideDialog").showModal());
+      $("guideClose").addEventListener("click", () => $("guideDialog").close());
+      $("guideDialog").addEventListener("click", (event) => {
+        if (event.target === $("guideDialog")) $("guideDialog").close();
+      });
+      setRole(currentRole);
+      loadMapData();
+      connect();
+    })();
   </script>
 </body>
 </html>

@@ -116,6 +116,12 @@ class TrafficSimulator:
         self._noise: dict[tuple[Any, Any], float] = {}
         self._spikes: dict[tuple[Any, Any], dict[str, float]] = {}
 
+    def reset(self) -> None:
+        """Clear dynamic congestion and forecasting state."""
+        self.network.clear_congestion()
+        self._noise.clear()
+        self._spikes.clear()
+
     def time_profile(self, hour: float) -> float:
         """Return smooth piecewise-linear base congestion multiplier for hour in [0, 24)."""
         h = float(hour) % 24.0

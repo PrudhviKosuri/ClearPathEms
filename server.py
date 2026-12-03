@@ -172,6 +172,12 @@ class BlockageRequest(BaseModel):
     radius_m: float = 120.0
 
 
+class CongestionRequest(BaseModel):
+    ahead_m: float = 800.0
+    length: int = 8
+    growth_per_min: float = 0.6
+
+
 class SpeedRequest(BaseModel):
     speed: int
 
@@ -283,6 +289,26 @@ async def inject_blockage(
     return {"blocked_count": len(blocked), "snapshot": snap}
 
 
+@app.post("/api/inject/congestion")
+async def inject_congestion(
+    body: CongestionRequest | None = None,
+    _role: str = require_role("dispatch"),
+) -> dict[str, Any]:
+    ahead_m = body.ahead_m if body is not None else 800.0
+    length = body.length if body is not None else 8
+    growth_per_min = body.growth_per_min if body is not None else 0.6
+    async with engine_lock:
+        try:
+            spiked = engine.inject_congestion(
+                ahead_m=ahead_m, length=length, growth_per_min=growth_per_min
+            )
+        except ValueError as exc:
+            raise ApiError(409, str(exc)) from exc
+        snap = engine.snapshot()
+    await broadcast_snapshot(snap)
+    return {"spiked_count": len(spiked), "snapshot": snap}
+
+
 @app.post("/api/speed")
 async def set_speed(
     body: SpeedRequest,
@@ -320,8 +346,10 @@ async def ack_alert(
     async with engine_lock:
         try:
             engine.ack_alert(alert_id)
+        except ValueError as exc:
+            raise ApiError(409, str(exc)) from exc
         except KeyError as exc:
-            raise ApiError(404, str(exc)) from exc
+            raise ApiError(404, str(exc.args[0])) from exc
         snap = engine.snapshot()
     await broadcast_snapshot(snap)
     return snap
@@ -335,8 +363,10 @@ async def ready_alert(
     async with engine_lock:
         try:
             engine.mark_ready(alert_id)
+        except ValueError as exc:
+            raise ApiError(409, str(exc)) from exc
         except KeyError as exc:
-            raise ApiError(404, str(exc)) from exc
+            raise ApiError(404, str(exc.args[0])) from exc
         snap = engine.snapshot()
     await broadcast_snapshot(snap)
     return snap
